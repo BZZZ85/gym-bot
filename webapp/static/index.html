@@ -3,98 +3,384 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
-  <title>GYM — твой дневник тренировок</title>
+  <meta name="theme-color" content="#f4f5ef">
+  <title>GYM — дневник тренировок</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="/advanced.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="i-gym" viewBox="0 0 24 24"><path d="m7 7 10 10M4 9l5-5M15 20l5-5M2 7l5-5M17 22l5-5M5 10l5-5M14 19l5-5"/></symbol>
-    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-gym" viewBox="0 0 24 24"><path d="m8 8 8 8M3 9l6-6M15 21l6-6M5 11l6-6M13 19l6-6M3 5l2-2m14 18 2-2"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6m4 4 2 2"/></symbol>
     <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M7 14l4-4 4 2 5-7"/></symbol>
-    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 8a9 9 0 1 1-1 7M3 3v6h6M12 7v5l3 2"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4m8-4v4M4 10h16m-11 5h2m3 0h2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-replay" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6M4 4v7h7"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16 11-11a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm9-9 4 4"/></symbol>
+    <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="m8.5 12.5-2 8 5.5-3 5.5 3-2-8"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
   </svg>
 
+  <header class="app-header">
+    <div class="header-inner">
+      <button class="brand" id="home" type="button" aria-label="GYM, главная">
+        <span class="brand-mark"><svg><use href="#i-gym"/></svg></span><span>GYM<span class="brand-period">.</span></span>
+      </button>
+      <div class="header-actions">
+        <button id="header-timer" class="header-timer" type="button" hidden><svg><use href="#i-clock"/></svg>Таймер</button>
+        <span class="avatar" id="avatar" aria-hidden="true" hidden>G</span>
+      </div>
+    </div>
+  </header>
+
   <div class="app-shell">
-    <header class="app-header">
-      <button class="brand" id="home" type="button" aria-label="GYM — главная"><span class="brand-symbol"><svg><use href="#i-gym"/></svg></span>GYM<span class="brand-dot">.</span></button>
-      <div class="header-right"><span class="header-label">ТРЕНИРУЙСЯ. РАСТИ. ПОВТОРЯЙ.</span><span class="avatar" id="avatar" aria-hidden="true">G</span></div>
-    </header>
-
-    <div id="demo-banner" class="demo-banner" hidden>Деморежим · пример данных, изменения только в этом браузере</div>
+    <div id="demo-banner" class="demo-banner" hidden><span></span>Демо · записи сохраняются в этом браузере</div>
     <div id="notice" class="notice" role="alert" hidden><span id="notice-text"></span><button id="retry" class="text-button" type="button">Повторить</button></div>
-
     <main id="main" aria-busy="true">
-      <section id="loading" class="welcome"><span class="loader"></span><h1>Готовим твой дневник</h1><p>Загружаем тренировки…</p></section>
+      <section id="loading" class="welcome"><span class="loader" aria-hidden="true"></span><h1>Загружаем тренировки</h1></section>
       <section id="welcome" class="welcome" hidden>
         <span class="welcome-icon"><svg><use href="#i-gym"/></svg></span>
-        <p class="eyebrow">ТВОЙ ЛИЧНЫЙ ДНЕВНИК ТРЕНИРОВОК</p>
-        <h1>Сильнее.<br><span class="accent-text">В своём темпе.</span></h1>
-        <p>Тренировки, подходы и твои личные рекорды — в одном месте. Для своего дневника открой приложение внутри Telegram.</p>
-        <div class="welcome-features"><span><svg><use href="#i-gym"/></svg>Подходы</span><span><svg><use href="#i-clock"/></svg>Отдых</span><span><svg><use href="#i-chart"/></svg>Прогресс</span></div>
+        <h1>Дневник тренировок</h1>
+        <p>Открой GYM в Telegram, чтобы записывать подходы и следить за прогрессом.</p>
         <button id="try-demo" class="primary" type="button">Посмотреть демо <svg><use href="#i-arrow"/></svg></button>
       </section>
 
       <div id="screens" hidden>
         <section id="screen-today" class="screen" aria-labelledby="today-heading">
-          <div class="page-heading"><div><p class="eyebrow" id="today-date"></p><h1 id="today-heading">Твоя тренировка</h1></div><span class="live-pill"><span></span>В твоём темпе</span></div>
-          <div class="today-layout">
-            <div class="main-column">
-              <section class="hero-card">
-                <div class="hero-copy"><span class="tag"><span class="tag-dot"></span>СЕГОДНЯ — ТВОЙ ДЕНЬ</span><h2>Маленькие шаги.<br><span class="accent-text">Большой прогресс.</span></h2><p id="hero-description">Запиши первый подход.<br>И двигайся к своему следующему рекорду.</p><button class="primary" id="start-workout" type="button"><svg><use href="#i-plus"/></svg>Начать тренировку <svg><use href="#i-arrow"/></svg></button></div>
-                <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="weight-art"><div class="bar"></div><div class="plate plate-a"></div><div class="plate plate-b"></div><div class="plate plate-c"></div><div class="plate plate-d"></div></div><span class="art-caption">ONE MORE REP</span></div>
-              </section>
-              <div class="quick-actions" aria-label="Быстрый доступ"><button type="button" class="quick-card" data-quick-tab="history"><span class="quick-icon"><svg><use href="#i-history"/></svg></span><span><strong>История</strong><small>Каждая тренировка</small></span><svg class="row-arrow"><use href="#i-chevron"/></svg></button><button type="button" class="quick-card quick-progress" data-quick-tab="progress"><span class="quick-icon"><svg><use href="#i-chart"/></svg></span><span><strong>Прогресс</strong><small>Твои результаты</small></span><svg class="row-arrow"><use href="#i-chevron"/></svg></button></div>
-              <div class="section-heading"><h2>Твои упражнения <span id="exercise-count" class="count-badge">0</span></h2><button id="new-exercise" type="button" class="text-button"><svg><use href="#i-plus"/></svg>Добавить</button></div>
-              <div class="search-field"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><label class="visually-hidden" for="exercise-search">Поиск упражнений</label><input type="search" id="exercise-search" placeholder="Найти упражнение" autocomplete="off"></div>
+          <div class="page-heading"><p class="page-meta" id="today-date"></p><h1 id="today-heading">Тренировка</h1></div>
+          <div class="today-grid">
+            <section class="hero-card" aria-labelledby="hero-heading">
+              <div class="hero-visual" aria-hidden="true">
+                <div class="plate">
+                  <span class="plate-grip grip-top"></span><span class="plate-grip grip-right"></span>
+                  <span class="plate-grip grip-bottom"></span><span class="plate-grip grip-left"></span>
+                  <span class="plate-hub"></span>
+                </div>
+              </div>
+              <div class="hero-copy">
+                <h2 id="hero-heading">Новая тренировка</h2>
+                <p id="hero-description">Сегодня ещё нет подходов</p>
+                <button class="primary" id="start-workout" type="button"><svg><use href="#i-plus"/></svg><span>Начать тренировку</span></button>
+                <div id="home-draft-conflict" class="workout-tools cloud-restore" hidden>
+                  <button id="open-cloud-draft" type="button" class="text-button">Открыть черновик с сервера</button>
+                  <button id="discard-cloud-draft" type="button" class="text-button">Оставить без черновика</button>
+                </div>
+              </div>
+            </section>
+
+            <section class="week-card" aria-labelledby="week-heading">
+              <div class="card-heading"><h2 id="week-heading">За неделю</h2><svg aria-hidden="true"><use href="#i-history"/></svg></div>
+              <div class="week-total"><strong id="week-count">0</strong><span id="week-caption">тренировок</span></div>
+              <div class="week-strip" id="week-strip" aria-label="Тренировки за последние семь дней"></div>
+              <p id="week-work-sets" class="panel-meta"></p>
+            </section>
+
+            <section class="library-card" aria-labelledby="library-heading">
+              <div class="section-heading">
+                <h2 id="library-heading">Мои упражнения</h2>
+                <button id="new-exercise" type="button" class="outline-button"><svg><use href="#i-plus"/></svg>Каталог</button>
+              </div>
+              <div class="search-field">
+                <svg aria-hidden="true"><use href="#i-search"/></svg>
+                <label class="visually-hidden" for="exercise-search">Поиск по моим упражнениям</label>
+                <input type="search" id="exercise-search" placeholder="Найти упражнение" autocomplete="off">
+              </div>
               <div id="exercise-list" class="exercise-list"></div>
+            </section>
+
+            <section class="today-card" aria-labelledby="today-summary-heading">
+              <div class="card-heading"><h2 id="today-summary-heading">Сегодня</h2><svg aria-hidden="true"><use href="#i-gym"/></svg></div>
+              <div class="today-metrics">
+                <div><strong id="today-sets">0</strong><span>Подходы</span></div>
+                <div><strong id="today-volume">0</strong><span>Объём, кг</span></div>
+              </div>
+              <button class="outline-button template-shortcut" id="browse-templates" type="button"><svg><use href="#i-layers"/></svg>Шаблоны тренировок<svg class="shortcut-arrow"><use href="#i-chevron"/></svg></button>
+              <button class="outline-button template-shortcut" id="open-plan" type="button"><svg><use href="#i-history"/></svg>Расписание<svg class="shortcut-arrow"><use href="#i-chevron"/></svg></button>
+              <div id="today-plan" class="planned-today" hidden></div>
+            </section>
+          </div>
+        </section>
+
+        <section id="screen-workout" class="screen" aria-labelledby="workout-heading" hidden>
+          <div class="page-heading"><p id="workout-started" class="page-meta"></p><h1 id="workout-heading">Тренировка</h1></div>
+          <div class="workout-overview">
+            <p id="workout-counts" role="status"></p>
+            <button class="outline-button" id="save-workout-template" type="button"><svg><use href="#i-layers"/></svg>Сохранить шаблон</button>
+          </div>
+          <div class="workout-tools">
+            <button class="outline-button" id="open-workout-rest" type="button"><svg><use href="#i-clock"/></svg>Настроить отдых</button>
+            <button class="outline-button" id="open-plates" type="button"><svg><use href="#i-gym"/></svg>Блины</button>
+          </div>
+          <p id="draft-sync-state" class="panel-meta" role="status"></p>
+          <div id="draft-conflict" class="workout-card sync-conflict" hidden>
+            <strong>Черновик изменился на другом устройстве</strong>
+            <div class="workout-tools"><button class="outline-button" id="use-cloud-draft" type="button">Открыть с сервера</button><button class="outline-button" id="keep-local-draft" type="button">Оставить этот</button></div>
+          </div>
+          <div id="workout-exercises"></div>
+          <div id="workout-picker" class="picker workout-picker">
+            <button class="picker-toggle" type="button" aria-expanded="false" aria-controls="workout-options"><svg><use href="#i-plus"/></svg><span data-picker-choice>Добавить упражнение</span><svg><use href="#i-down"/></svg></button>
+            <div class="picker-panel" id="workout-options" hidden>
+              <div class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Поиск или название упражнения" placeholder="Найти или ввести название" maxlength="120" autocomplete="off"></div>
+              <div class="picker-results"></div>
             </div>
-            <aside class="side-column">
-              <section class="stats-card"><div class="card-heading"><h2>Твой ритм</h2><span class="small-tag">7 ДНЕЙ</span></div><div class="stat-main"><span id="week-count">0</span><span>тренировок<br>за неделю</span></div><div class="week-strip" id="week-strip" aria-label="Тренировки за последние семь дней"></div><div class="stat-footer"><span>Всего тренировок</span><strong id="total-count">0</strong></div></section>
-              <section class="timer-card" aria-label="Таймер отдыха"><div class="card-heading"><h2><svg><use href="#i-clock"/></svg>Время на отдых</h2><span class="small-tag">МЕЖДУ ПОДХОДАМИ</span></div><div class="timer-number" id="timer-display" role="timer">01:30</div><div class="timer-presets" aria-label="Длительность отдыха"><button type="button" data-seconds="60">60 с</button><button type="button" data-seconds="90" class="selected" aria-pressed="true">90 с</button><button type="button" data-seconds="120">120 с</button></div><div class="timer-actions"><button id="timer-toggle" type="button" class="secondary">Начать отдых</button><button id="timer-reset" type="button" class="icon-button" aria-label="Сбросить таймер"><svg><use href="#i-history"/></svg></button></div><p class="timer-note">Сохранение подходов запускает таймер.</p></section>
-              <section class="today-card"><span class="eyebrow">СЕГОДНЯ</span><div class="today-metrics"><div><strong id="today-sets">0</strong><span>подходов</span></div><div><strong id="today-volume">0</strong><span>объём, кг</span></div></div></section>
-            </aside>
+          </div>
+          <p id="workout-error" class="form-error" role="alert" hidden></p>
+          <div class="workout-footer">
+            <button class="text-button danger-button" id="discard-workout" type="button">Удалить черновик</button>
+            <button class="primary" id="finish-workout" type="button"><svg><use href="#i-check"/></svg><span>Завершить тренировку</span></button>
           </div>
         </section>
 
         <section id="screen-history" class="screen" aria-labelledby="history-heading" hidden>
-          <div class="page-heading"><div><p class="eyebrow">КАЖДЫЙ ПОДХОД НА СВОЁМ МЕСТЕ</p><h1 id="history-heading">История тренировок</h1></div><span class="live-pill">Последние 30 дней тренировок</span></div>
+          <div class="page-heading section-heading"><h1 id="history-heading">История</h1><button class="outline-button" id="export-history" type="button">Скачать CSV</button></div>
+          <div class="view-controls">
+            <div class="segmented" aria-label="Вид истории">
+              <button type="button" data-history-view="list" aria-pressed="true">Список</button>
+              <button type="button" data-history-view="calendar" aria-pressed="false">Календарь</button>
+            </div>
+            <div class="segmented" id="history-period" aria-label="Период истории">
+              <button type="button" data-history-days="0" aria-pressed="true">Последние</button>
+              <button type="button" data-history-days="7" aria-pressed="false">7 дней</button>
+              <button type="button" data-history-days="30" aria-pressed="false">30 дней</button>
+            </div>
+          </div>
           <div id="history-list" class="history-list"></div>
+          <div id="calendar-view" hidden>
+            <section class="calendar-card" aria-labelledby="calendar-month">
+              <div class="calendar-header">
+                <button class="icon-button previous-month" data-month-step="-1" type="button" aria-label="Предыдущий месяц"><svg><use href="#i-chevron"/></svg></button>
+                <h2 id="calendar-month"></h2>
+                <button class="icon-button" data-month-step="1" type="button" aria-label="Следующий месяц"><svg><use href="#i-chevron"/></svg></button>
+              </div>
+              <div class="calendar-weekdays" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+              <div id="calendar-grid" class="calendar-grid"></div>
+              <p id="calendar-status" class="calendar-status" role="status" hidden></p>
+              <button id="calendar-retry" class="text-button" type="button" hidden>Повторить</button>
+            </section>
+            <div id="calendar-day" class="history-list"></div>
+          </div>
         </section>
 
         <section id="screen-progress" class="screen" aria-labelledby="progress-heading" hidden>
-          <div class="page-heading"><div><p class="eyebrow">СМОТРИ, КАК ДАЛЕКО ТЫ ПРОШЁЛ</p><h1 id="progress-heading">Твой прогресс</h1></div></div>
-          <label for="progress-exercise" class="field-label">Упражнение</label><select id="progress-exercise"></select>
+          <div class="page-heading"><h1 id="progress-heading">Прогресс</h1></div>
+          <div class="segmented progress-switch" aria-label="Вид прогресса">
+            <button type="button" data-progress-view="chart" aria-pressed="true">График</button>
+            <button type="button" data-progress-view="records" aria-pressed="false">Рекорды</button>
+            <button type="button" data-progress-view="muscles" aria-pressed="false">Мышцы</button>
+            <button type="button" data-progress-view="compare" aria-pressed="false">Сравнение</button>
+          </div>
+          <div id="progress-chart-view">
+          <div class="progress-controls">
+            <div id="progress-picker" class="picker">
+              <span class="field-label" id="progress-label">Упражнение</span>
+              <button class="picker-toggle" type="button" aria-labelledby="progress-label progress-choice" aria-expanded="false" aria-controls="progress-options"><span id="progress-choice" data-picker-choice>Выбрать упражнение</span><svg><use href="#i-down"/></svg></button>
+              <div class="picker-panel" id="progress-options" hidden>
+                <div class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Поиск упражнения для графика" placeholder="Найти упражнение" autocomplete="off"></div>
+                <div class="picker-results"></div>
+              </div>
+            </div>
+            <div class="segmented" id="progress-metrics" aria-label="Показатель графика" hidden>
+              <button type="button" data-metric="top_weight" aria-pressed="true">Макс. вес</button>
+              <button type="button" data-metric="volume" aria-pressed="false">Объём</button>
+              <button type="button" data-metric="sets" aria-pressed="false">Подходы</button>
+            </div>
+          </div>
           <div id="progress-content" aria-live="polite"></div>
+          </div>
+          <div id="personal-records" class="personal-records" aria-live="polite" hidden></div>
+          <div id="muscle-view" hidden>
+            <div class="advanced-card"><h2>Рабочие подходы за 8 недель</h2><label class="advanced-field">Группа мышц <select id="muscle-select"></select></label><div id="muscle-series" aria-live="polite"></div></div>
+          </div>
+          <div id="compare-view" hidden>
+            <div class="advanced-card"><div class="advanced-fields"><label class="advanced-field">Тренировка <select id="compare-new"></select></label><label class="advanced-field">С чем сравнить <select id="compare-old"></select></label></div><div id="compare-results" aria-live="polite"></div></div>
+          </div>
         </section>
       </div>
     </main>
-    <footer class="app-footer">GYM. Каждый подход считается.<span>Даты по московскому времени</span></footer>
   </div>
 
-  <div id="rest-dock" class="rest-dock" hidden><button id="open-rest" type="button"><span class="rest-icon"><svg><use href="#i-clock"/></svg></span><span><small>Отдых между подходами</small><strong id="rest-remaining">01:30</strong></span></button><button id="rest-pause" type="button">Пауза</button></div>
-  <nav id="navigation" class="bottom-nav" aria-label="Основная навигация" hidden><button type="button" data-tab="today" class="active" aria-current="page"><svg><use href="#i-gym"/></svg><span>Тренировка</span></button><button type="button" data-tab="history"><svg><use href="#i-history"/></svg><span>История</span></button><button type="button" data-tab="progress"><svg><use href="#i-chart"/></svg><span>Прогресс</span></button><button type="button" id="nav-record" class="nav-record" aria-label="Записать подходы"><svg><use href="#i-plus"/></svg><span>Записать</span></button></nav>
+  <div id="rest-dock" class="rest-dock" hidden>
+    <button id="open-rest" type="button"><span class="rest-icon"><svg><use href="#i-clock"/></svg></span><span><small>Отдых</small><strong id="rest-remaining">01:30</strong></span></button>
+    <button id="rest-pause" type="button">Пауза</button>
+  </div>
+  <nav id="navigation" class="bottom-nav" aria-label="Основная навигация" hidden>
+    <button type="button" data-tab="today" class="active" aria-current="page"><svg><use href="#i-gym"/></svg><span>Тренировка</span></button>
+    <button type="button" data-tab="history"><svg><use href="#i-history"/></svg><span>История</span></button>
+    <button type="button" data-tab="progress"><svg><use href="#i-chart"/></svg><span>Прогресс</span></button>
+    <button type="button" id="nav-record" class="nav-record" aria-label="Записать подходы"><svg><use href="#i-plus"/></svg></button>
+  </nav>
 
   <dialog id="record-dialog" aria-labelledby="record-title">
-    <form id="record-form">
-      <div class="dialog-heading"><div><p class="eyebrow">КАЖДЫЙ ПОДХОД СЧИТАЕТСЯ</p><h2 id="record-title">Записать упражнение</h2></div><button type="button" id="close-dialog" class="icon-button" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
-      <label class="field-label" for="exercise-name">Упражнение</label><input id="exercise-name" name="exercise" list="exercise-options" placeholder="Например, жим лёжа" maxlength="120" required autocomplete="off"><datalist id="exercise-options"></datalist>
-      <p id="last-entry" class="last-entry"></p>
-      <div class="sets-header"><span>Подход</span><span>Вес, кг</span><span>Повторения</span><span></span></div><div id="set-rows"></div>
+    <form id="record-form" novalidate>
+      <div class="dialog-heading"><h2 id="record-title" tabindex="-1" autofocus>Запись подходов</h2><button type="button" id="close-dialog" class="icon-button" aria-label="Закрыть запись"><svg><use href="#i-close"/></svg></button></div>
+      <div id="record-picker" class="picker">
+        <span class="field-label" id="record-label">Упражнение</span>
+        <button class="picker-toggle" type="button" aria-labelledby="record-label record-choice" aria-expanded="false" aria-controls="record-options"><span id="record-choice" data-picker-choice>Выбрать из каталога</span><svg><use href="#i-down"/></svg></button>
+        <div class="picker-panel" id="record-options" hidden>
+          <div class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Поиск или название упражнения" placeholder="Найти или ввести название" maxlength="120" autocomplete="off"></div>
+          <div class="picker-results"></div>
+        </div>
+      </div>
+      <div id="last-entry" class="last-entry" hidden>
+        <span id="last-entry-text"></span>
+        <button id="copy-last" class="text-button" type="button"><svg><use href="#i-replay"/></svg>Повторить подходы</button>
+      </div>
+      <p id="quick-previous-note" class="panel-meta quick-previous-note" hidden></p>
+      <div class="sets-header" aria-hidden="true"><span>№</span><span>Вес, кг</span><span>Повторения</span><span></span></div>
+      <div id="set-rows"></div>
       <button id="add-set" class="add-set" type="button"><svg><use href="#i-plus"/></svg>Добавить подход</button>
       <p id="form-error" class="form-error" role="alert" hidden></p>
-      <div class="save-summary"><span>Объём упражнения</span><strong id="form-volume">0 кг</strong></div>
+      <div class="save-summary"><span>Общий объём</span><strong id="form-volume">0 кг</strong></div>
       <button id="save-record" class="primary save-button" type="submit"><svg><use href="#i-check"/></svg><span>Сохранить подходы</span></button>
-      <p class="form-note">Вес 0 кг — для упражнений с собственным весом.</p>
     </form>
   </dialog>
+
+  <dialog id="rest-dialog" aria-labelledby="timer-title">
+    <div class="dialog-heading"><h2 id="timer-title" tabindex="-1" autofocus>Таймер отдыха</h2><button type="button" id="close-rest" class="icon-button" aria-label="Закрыть таймер"><svg><use href="#i-close"/></svg></button></div>
+    <div class="timer-number" id="timer-display" role="timer">01:30</div>
+    <div class="timer-presets segmented" aria-label="Длительность отдыха">
+      <button type="button" data-seconds="45" aria-pressed="false">45 с</button>
+      <button type="button" data-seconds="60" aria-pressed="false">60 с</button>
+      <button type="button" data-seconds="90" aria-pressed="true">90 с</button>
+      <button type="button" data-seconds="120" aria-pressed="false">2 мин</button>
+      <button type="button" data-seconds="180" aria-pressed="false">3 мин</button>
+    </div>
+    <div class="timer-actions"><button id="timer-toggle" type="button" class="primary">Начать отдых</button><button id="timer-reset" type="button" class="icon-button" aria-label="Сбросить таймер"><svg><use href="#i-replay"/></svg></button></div>
+  </dialog>
+
+  <dialog id="edit-dialog" aria-labelledby="edit-title">
+    <form id="edit-form" novalidate>
+      <div class="dialog-heading"><h2 id="edit-title" tabindex="-1" autofocus>Изменить подход</h2><button type="button" class="icon-button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+      <p id="edit-exercise" class="dialog-meta"></p>
+      <div class="edit-fields">
+        <label>Вес, кг <input type="number" id="edit-weight" min="0" max="2000" step="any" inputmode="decimal" required></label>
+        <label>Повторения <input type="number" id="edit-reps" min="1" max="1000" step="1" inputmode="numeric" required></label>
+      </div>
+      <div class="advanced-fields edit-fields">
+        <label class="advanced-field">Тип <select id="edit-kind"><option value="work">Рабочий</option><option value="warmup">Разминочный</option></select></label>
+        <label class="advanced-field">Повторений в запасе <input id="edit-rir" type="number" min="0" max="10" step="1" inputmode="numeric" placeholder="—"></label>
+      </div>
+      <label class="advanced-field">Заметка <textarea id="edit-note" maxlength="300" rows="2"></textarea></label>
+      <p id="edit-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="text-button danger-button" id="delete-set" type="button">Удалить подход</button><button class="primary" type="submit">Сохранить</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="templates-dialog" aria-labelledby="templates-title">
+    <div class="dialog-heading"><h2 id="templates-title" tabindex="-1" autofocus>Шаблоны тренировок</h2><button type="button" class="icon-button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <div id="template-list"></div>
+    <p id="template-error" class="form-error" role="alert" hidden></p>
+    <button id="retry-templates" class="text-button" type="button" hidden>Повторить загрузку</button>
+  </dialog>
+
+  <dialog id="template-save-dialog" aria-labelledby="template-save-title">
+    <form id="template-form">
+      <div class="dialog-heading"><h2 id="template-save-title">Сохранить шаблон</h2><button type="button" class="icon-button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+      <label class="field-label" for="template-name">Название</label>
+      <input id="template-name" maxlength="80" placeholder="Например, День ног" required>
+      <p id="template-save-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="primary save-button" type="submit">Сохранить шаблон</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="workout-summary-dialog" aria-labelledby="workout-summary-title">
+    <div class="dialog-heading"><h2 id="workout-summary-title" tabindex="-1" autofocus>Тренировка завершена</h2><button type="button" class="icon-button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <div id="workout-summary"></div>
+    <button class="primary save-button" id="view-saved-workout" type="button">Перейти в историю</button>
+  </dialog>
+
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="dialog-heading"><h2 id="confirm-title" tabindex="-1" autofocus></h2></div>
+    <p id="confirm-message" class="dialog-meta"></p>
+    <div class="dialog-actions"><button class="outline-button" type="button" data-close-dialog>Отмена</button><button id="confirm-action" class="primary" type="button">Удалить</button></div>
+  </dialog>
+
+  <dialog id="plan-dialog" aria-labelledby="plan-title">
+    <div class="dialog-heading"><h2 id="plan-title" tabindex="-1" autofocus>Расписание</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <div id="plan-occurrences"></div>
+    <details id="plan-settings"><summary>Настроить расписание</summary>
+      <div id="plan-rules"></div>
+      <form id="plan-form">
+        <div class="advanced-fields">
+          <label class="advanced-field">День недели <select id="plan-weekday" required></select></label>
+          <label class="advanced-field">Шаблон <select id="plan-template" required></select></label>
+        </div>
+        <label class="advanced-field">Напомнить в Telegram по Москве <input id="plan-reminder" type="time"><small>Оставь время пустым, если напоминание не нужно.</small></label>
+        <button id="save-plan" class="primary save-button" type="submit">Добавить в расписание</button>
+      </form>
+    </details>
+    <p id="plan-error" class="form-error" role="alert" hidden></p>
+  </dialog>
+
+  <dialog id="move-plan-dialog" aria-labelledby="move-plan-title">
+    <form id="move-plan-form">
+      <div class="dialog-heading"><h2 id="move-plan-title">Перенести тренировку</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+      <label class="advanced-field">Новый день <input id="move-plan-date" type="date" required></label>
+      <p id="move-plan-error" class="form-error" role="alert" hidden></p>
+      <button class="primary save-button" type="submit">Перенести</button>
+    </form>
+  </dialog>
+
+  <dialog id="workout-rest-dialog" aria-labelledby="workout-rest-title">
+    <form id="workout-rest-form">
+      <div class="dialog-heading"><h2 id="workout-rest-title">Отдых между подходами</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+      <div class="advanced-fields">
+        <label class="advanced-field">Разминочный, с <input id="warmup-rest" type="number" min="5" max="900" inputmode="numeric" required></label>
+        <label class="advanced-field">Рабочий, с <input id="work-rest" type="number" min="5" max="900" inputmode="numeric" required></label>
+      </div>
+      <button class="primary save-button" type="submit">Сохранить отдых</button>
+    </form>
+  </dialog>
+
+  <dialog id="set-detail-dialog" aria-labelledby="set-detail-title">
+    <form id="set-detail-form">
+      <div class="dialog-heading"><h2 id="set-detail-title">Подход</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+      <div class="advanced-fields">
+        <label class="advanced-field">Тип <select id="detail-kind"><option value="work">Рабочий</option><option value="warmup">Разминочный</option></select></label>
+        <label class="advanced-field">Повторений в запасе <input id="detail-rir" type="number" min="0" max="10" step="1" inputmode="numeric" placeholder="—"></label>
+      </div>
+      <label class="advanced-field">Заметка <textarea id="detail-note" maxlength="300" rows="3"></textarea></label>
+      <button class="primary save-button" type="submit">Сохранить подход</button>
+    </form>
+  </dialog>
+
+  <dialog id="exercise-tools-dialog" aria-labelledby="exercise-tools-title">
+    <div class="dialog-heading"><h2 id="exercise-tools-title" tabindex="-1" autofocus>Упражнение</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <label class="advanced-field">Группа мышц <select id="exercise-muscle"></select></label>
+    <label class="advanced-field">Суперсет с <select id="exercise-pair"></select></label>
+    <p id="pair-hint" class="panel-meta" hidden>Рабочие подходы чередуются. Отдых начнётся после двух упражнений.</p>
+    <div id="replacement-suggestions" class="replacement-suggestions"></div>
+    <div id="replacement-picker" class="picker">
+      <button class="picker-toggle" type="button" aria-expanded="false" aria-controls="replacement-options"><span data-picker-choice>Найти замену в каталоге</span><svg><use href="#i-down"/></svg></button>
+      <div class="picker-panel" id="replacement-options" hidden>
+        <div class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Поиск замены" placeholder="Название упражнения" maxlength="120" autocomplete="off"></div>
+        <div class="picker-results"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="plates-dialog" aria-labelledby="plates-title">
+    <form id="plates-form">
+      <div class="dialog-heading"><h2 id="plates-title">Калькулятор блинов</h2><button class="icon-button" type="button" data-close-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+      <div class="advanced-fields">
+        <label class="advanced-field">Общий вес, кг <input id="plates-target" type="number" min="0" max="2000" step=".01" inputmode="decimal" required></label>
+        <label class="advanced-field">Гриф, кг <input id="plates-bar" type="number" min="0" max="2000" step=".01" inputmode="decimal" required></label>
+      </div>
+      <label class="advanced-field">Доступные блины <textarea id="plates-stock" rows="4" maxlength="250" required></textarea><small>По одному номиналу на строку. Например, «20 × 4» означает четыре блина по 20 кг.</small></label>
+      <button class="primary save-button" type="submit">Рассчитать на одну сторону</button>
+      <div id="plates-result" class="advanced-result" aria-live="polite"></div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
