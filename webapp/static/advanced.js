@@ -10,7 +10,7 @@ const weekdayNames = ["Понедельник", "Вторник", "Среда", 
 const defaultRestTimes = { work: 90, warmup: 45 };
 const cloud = { version: 0, epoch: 0, dirty: false, ready: false, busy: false, conflict: null, retry: null, message: "" };
 const advanced = { plan: null, slot: null, move: null, lastPlanRequest: 0, editSet: null, exercise: null, sessions: [], muscles: null };
-const templateKey = (template) => template.key || (template.id || "starter:" + starterTemplates.indexOf(template));
+const templateKey = (template) => template.key || template.id;
 
 function buttonWith(label, className, click) {
   const button = el("button", className, label);
@@ -481,7 +481,7 @@ function showPlanError(message, move = false) {
 }
 
 function setPlanTemplates(rule = null) {
-  const templates = [...state.templates, ...starterTemplates].map(planName);
+  const templates = availableTemplates().map(planName);
   if (rule && !templates.some((template) => template.key === rule.template.key)) templates.unshift(rule.template);
   advanced.planTemplates = templates;
   replaceOptions($("#plan-template"), [["", "Выбрать шаблон"], ...templates.map((template) => [template.key, template.name])]);
@@ -504,9 +504,11 @@ async function openPlan() {
   openDialog($("#plan-dialog"));
   fetchPlan(true);
   try {
-    state.templates = await api("/api/templates");
-    if (!$("#plan-dialog").open || advanced.slot || $("#plan-template").value) return;
+    await refreshTemplateLibrary();
+    if (!$("#plan-dialog").open || advanced.slot) return;
+    const selected = $("#plan-template").value;
     setPlanTemplates();
+    if (advanced.planTemplates.some(({ key }) => key === selected)) $("#plan-template").value = selected;
   } catch (error) {
     if ($("#plan-dialog").open) showPlanError(error.message);
   }

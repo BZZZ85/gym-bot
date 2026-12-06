@@ -10,6 +10,7 @@ const state = {
   saving: false, pending: null, progressRun: 0, progressData: null, progressMetric: "top_weight",
   draft: null, draftKey: "", finishing: false, editEntry: null,
   historyView: "list", progressView: "chart", templates: [],
+  hiddenTemplates: new Set(), deletingTemplates: new Set(), templateLibraryVersion: 0, templateLibraryReady: false,
 };
 const modalStack = [];
 const exerciseCatalog = [
@@ -1017,10 +1018,10 @@ function showWorkoutSummary(draft, exercises, records) {
 }
 
 const starterTemplates = [
-  ["День ног", ["Приседания со штангой", "Жим ногами", "Румынская тяга"]],
-  ["Верх тела", ["Жим лёжа", "Тяга верхнего блока", "Жим гантелей сидя"]],
-].map(([name, names]) => ({
-  name,
+  ["starter:0", "День ног", ["Приседания со штангой", "Жим ногами", "Румынская тяга"]],
+  ["starter:1", "Верх тела", ["Жим лёжа", "Тяга верхнего блока", "Жим гантелей сидя"]],
+].map(([key, name, names]) => ({
+  key, name,
   exercises: names.map((exercise) => ({ exercise, entries: Array.from({ length: 3 }, () => ({ weight: 0, reps: 10 })) })),
 }));
 
@@ -1047,10 +1048,31 @@ function templateWorkout(template, plan = null) {
   } else start();
 }
 
+function availableTemplates() {
+  if (!state.templateLibraryReady) return [];
+  return [...state.templates, ...starterTemplates.filter(({ key }) => !state.hiddenTemplates.has(key))];
+}
+
+async function refreshTemplateLibrary() {
+  const version = ++state.templateLibraryVersion;
+  const result = await api("/api/templates?include_hidden=true");
+  if (version !== state.templateLibraryVersion) return;
+  state.templates = Array.isArray(result) ? result : result.templates;
+  state.hiddenTemplates = new Set(result.hidden_starters);
+  state.templateLibraryReady = true;
+}
+
 function renderTemplates() {
   const list = $("#template-list");
   list.replaceChildren();
-  for (const template of [...state.templates, ...starterTemplates]) {
+  if (!state.templateLibraryReady) {
+    if ($("#template-error").hidden) list.append(el("p", "panel-meta", "Загружаем шаблоны…"));
+    return;
+  }
+  const templates = availableTemplates();
+  if (!templates.length) list.append(el("p", "panel-meta", "Шаблонов пока нет. Можно сохранить шаблон из текущей тренировки."));
+  for (const template of templates) {
+    const key = templateKey(template);
     const row = el("div", "template-row");
     const start = el("button", "template-start");
     start.type = "button";
@@ -1058,15 +1080,13 @@ function renderTemplates() {
     copy.append(el("strong", "", template.name), el("small", "", template.exercises.map(({ exercise }) => exercise).join(" · ")));
     start.append(icon("layers"), copy, icon("chevron"));
     start.addEventListener("click", () => templateWorkout(template));
-    row.append(start);
-    if (template.id) {
-      const remove = el("button", "history-edit");
-      remove.type = "button";
-      remove.setAttribute("aria-label", "Удалить шаблон: " + template.name);
-      remove.append(icon("close"));
-      remove.addEventListener("click", () => confirmAction("Удалить шаблон?", template.name, "Удалить", () => deleteTemplate(template.id)));
-      row.append(remove);
-    }
+    const remove = el("button", "history-edit");
+    remove.type = "button";
+    remove.disabled = state.deletingTemplates.has(key);
+    remove.setAttribute("aria-label", "Удалить шаблон: " + template.name);
+    remove.append(icon("close"));
+    remove.addEventListener("click", () => confirmAction("Удалить шаблон?", template.name, "Удалить", () => deleteTemplate(key)));
+    row.append(start, remove);
     list.append(row);
   }
 }
@@ -1076,12 +1096,13 @@ async function loadTemplates() {
   $("#retry-templates").hidden = true;
   renderTemplates();
   try {
-    state.templates = await api("/api/templates");
+    await refreshTemplateLibrary();
     renderTemplates();
   } catch (error) {
     $("#template-error").textContent = error.message;
     $("#template-error").hidden = false;
     $("#retry-templates").hidden = false;
+    renderTemplates();
   }
 }
 
@@ -1090,15 +1111,23 @@ function openTemplates() {
   loadTemplates();
 }
 
-async function deleteTemplate(id) {
+async function deleteTemplate(key) {
+  if (state.deletingTemplates.has(key)) return;
+  state.deletingTemplates.add(key);
+  $("#template-error").hidden = true;
+  renderTemplates();
   try {
-    await api("/api/templates/" + id, { method: "DELETE" });
-    state.templates = state.templates.filter((template) => template.id !== id);
-    renderTemplates();
+    await api("/api/templates/" + encodeURIComponent(key), { method: "DELETE" });
+    state.templateLibraryVersion++;
+    if (key.startsWith("starter:")) state.hiddenTemplates.add(key);
+    else state.templates = state.templates.filter((template) => template.id !== key);
     toast("Шаблон удалён");
   } catch (error) {
     $("#template-error").textContent = error.message;
     $("#template-error").hidden = false;
+  } finally {
+    state.deletingTemplates.delete(key);
+    renderTemplates();
   }
 }
 
@@ -1133,7 +1162,9 @@ async function saveTemplate(event) {
   button.disabled = true;
   status.hidden = true;
   try {
-    await api("/api/templates/" + state.templateDraftId, { method: "PUT", body: JSON.stringify({ name, exercises }) });
+    const saved = await api("/api/templates/" + state.templateDraftId, { method: "PUT", body: JSON.stringify({ name, exercises }) });
+    state.templateLibraryVersion++;
+    state.templates = [...state.templates.filter(({ id }) => id !== saved.id), saved];
     dialog.close();
     toast("Шаблон сохранён");
   } catch (error) {
@@ -1345,15 +1376,27 @@ async function demoApi(url, options = {}) {
     writeDemo();
     return { status: "ok" };
   }
-  if (parsed.pathname === "/api/templates") return [...store.templates];
+  if (parsed.pathname === "/api/templates") {
+    const templates = [...store.templates];
+    return parsed.searchParams.get("include_hidden") === "true"
+      ? { templates, hidden_starters: [...(store.hiddenTemplates || [])] }
+      : templates;
+  }
   const templatePath = parsed.pathname.match(/^\/api\/templates\/([^/]+)$/);
   if (templatePath) {
-    const id = templatePath[1];
+    const id = decodeURIComponent(templatePath[1]);
+    if (options.method === "DELETE" && starterTemplates.some(({ key }) => key === id)) {
+      const hidden = store.hiddenTemplates ||= [];
+      if (!hidden.includes(id)) hidden.push(id);
+      writeDemo();
+      return { status: "ok" };
+    }
     const index = store.templates.findIndex((template) => template.id === id);
     if (index >= 0) store.templates.splice(index, 1);
-    if (options.method === "PUT") store.templates.push({ ...JSON.parse(options.body), id });
+    const saved = options.method === "PUT" ? { ...JSON.parse(options.body), id } : null;
+    if (saved) store.templates.push(saved);
     writeDemo();
-    return { status: "ok" };
+    return saved || { status: "ok" };
   }
   if (parsed.pathname === "/api/personal-records") {
     return [...demoBests(store.records).values()].sort((a, b) => b.date.localeCompare(a.date));
