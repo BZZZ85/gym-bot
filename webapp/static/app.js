@@ -28,7 +28,7 @@ const uuid = () => crypto.randomUUID?.() || "10000000-1000-4000-8000-10000000000
 
 tg?.ready();
 tg?.expand();
-try { tg?.setHeaderColor("#f4f5ef"); tg?.setBackgroundColor("#f4f5ef"); } catch (_) { /* Older Telegram clients. */ }
+try { tg?.setHeaderColor("#f5f4f0"); tg?.setBackgroundColor("#f5f4f0"); } catch (_) { /* Older Telegram clients. */ }
 
 class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 async function api(url, options = {}) {
@@ -104,6 +104,70 @@ function countLabel(count, forms) {
 }
 const workoutsLabel = (count) => countLabel(count, { one: "тренировка", few: "тренировки", many: "тренировок" });
 const setsLabel = (count) => countLabel(count, { one: "подход", few: "подхода", many: "подходов" });
+const workSetsLabel = (count) => countLabel(count, { one: "рабочий подход", few: "рабочих подхода", many: "рабочих подходов" });
+
+function plannedForToday() {
+  return advanced.plan?.occurrences.find((item) => item.date === advanced.plan.today && !item.done);
+}
+
+function renderSessionCard() {
+  const draft = state.draft, planned = plannedForToday();
+  $("#session-state").textContent = draft ? "В процессе" : planned ? "По расписанию" : "Без шаблона";
+  $("#hero-heading").textContent = draft?.name || planned?.template.name || "Новая тренировка";
+  let description;
+  if (draft) {
+    const counts = workoutNumbers(draft.items);
+    description = counts.planned ? "Выполнено подходов " + counts.done + " из " + counts.planned : "Выбор упражнений и запись подходов";
+  } else if (planned) {
+    const count = planned.template.exercises.length;
+    description = count + " " + countLabel(count, { one: "упражнение", few: "упражнения", many: "упражнений" });
+    if (planned.reminder) description += " · " + planned.reminder + " МСК";
+  } else {
+    const last = state.history[0];
+    description = last ? "Последняя запись — " + dateLabel(last.date) : "Начни с упражнения и запиши первый подход.";
+  }
+  $("#hero-description").textContent = description;
+  $("#start-workout span").textContent = draft ? "Продолжить тренировку" : "Начать тренировку";
+}
+
+function openHistoryDay(date) {
+  calendar.month = date.slice(0, 7);
+  calendar.selected = date;
+  state.historyView = "calendar";
+  setPressedButton($('[data-history-view="calendar"]'));
+  setTab("history");
+}
+
+function renderWeek(today) {
+  const history = new Map(state.history.map((workout) => [workout.date, workout]));
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = plusDays(today, index - 6);
+    const workout = history.get(date);
+    const sets = workout?.entries.filter((entry) => entry.kind !== "warmup").length || 0;
+    return { date, sets, trained: Boolean(workout) };
+  });
+  const peak = Math.max(1, ...days.map((day) => day.sets));
+  const strip = $("#week-strip");
+  strip.replaceChildren();
+  for (const { date, sets, trained } of days) {
+    const day = el("button", "week-day");
+    day.type = "button";
+    day.title = dateLabel(date) + " · " + (trained ? fmt(sets) + " " + workSetsLabel(sets) : "Нет записей");
+    day.setAttribute("aria-label", day.title + ". Открыть в истории");
+    if (date === today) day.setAttribute("aria-current", "date");
+    const track = el("span", "week-track");
+    const bar = el("span", sets ? "week-bar" : "week-zero");
+    if (sets) bar.style.setProperty("--height", (sets / peak * 100) + "%");
+    if (trained) bar.append(el("b", "", fmt(sets)));
+    track.append(bar);
+    day.append(track, el("span", "week-label", dateLabel(date, { weekday: "short" })));
+    day.addEventListener("click", () => openHistoryDay(date));
+    strip.append(day);
+  }
+  const first = days[0].date;
+  const startFormat = first.slice(0, 7) === today.slice(0, 7) ? { day: "numeric" } : { day: "numeric", month: "short" };
+  $("#week-range").textContent = dateLabel(first, startFormat) + " – " + dateLabel(today, { day: "numeric", month: "short" });
+}
 
 function renderToday() {
   const summary = state.summary;
@@ -113,24 +177,12 @@ function renderToday() {
   $("#today-date").textContent = dateLabel(new Date().toISOString(), { weekday: "long", day: "numeric", month: "long" });
   $("#week-count").textContent = fmt(summary.week_sessions);
   $("#week-caption").textContent = workoutsLabel(summary.week_sessions);
-  $("#week-work-sets").textContent = "Рабочих подходов за 7 дней: " + fmt(summary.week_work_sets);
+  $("#week-work-sets").textContent = fmt(summary.week_work_sets);
+  $("#week-work-label").textContent = workSetsLabel(summary.week_work_sets);
   $("#today-sets").textContent = fmt(summary.today?.sets);
   $("#today-volume").textContent = fmt(summary.today?.volume);
-  $("#hero-heading").textContent = state.draft ? "Тренировка идёт" : "Новая тренировка";
-  $("#hero-description").textContent = state.draft ? state.draft.name : summary.today ? "Есть записи за сегодня" : "Сегодня ещё нет подходов";
-  $("#start-workout span").textContent = state.draft ? "Продолжить тренировку" : "Начать тренировку";
-  const strip = $("#week-strip"); strip.replaceChildren();
-  const workoutDays = new Set(state.history.map((workout) => workout.date));
-  for (let index = 6; index >= 0; index--) {
-    const date = new Date(Date.now() - index * 86400000), key = dayKey(date), done = workoutDays.has(key);
-    const item = el("div", "week-day" + (done ? " done" : "") + (index === 0 ? " today" : ""));
-    item.title = dateLabel(date.toISOString()) + (done ? " — была тренировка" : " — без тренировки");
-    item.setAttribute("aria-label", item.title);
-    const day = el("div", "week-date", done ? undefined : dateLabel(date.toISOString(), { day: "numeric" }));
-    if (done) day.append(icon("check"));
-    item.append(el("span", "", dateLabel(date.toISOString(), { weekday: "short" })), day);
-    strip.append(item);
-  }
+  renderSessionCard();
+  renderWeek(dayKey());
   renderExercises();
 }
 
@@ -153,13 +205,20 @@ function renderExercises() {
   else if (!exercises.length) list.append(emptyState("Упражнения не найдены", "Попробуй другое название или открой каталог."));
   for (const exercise of exercises) {
     const row = el("button", "exercise-row"); row.type = "button";
-    const badge = el("span", "exercise-icon"); badge.append(icon("gym"));
     const copy = el("span", "exercise-copy");
     const count = exercise.sets_count;
     const meta = count ? fmt(count) + " " + setsLabel(count) + (exercise.last_date ? " · " + dateLabel(exercise.last_date) : "") : "Подходов пока нет";
+    const lastSet = exercise.last_sets?.entries?.find(validSet);
     copy.append(el("strong", "", exercise.exercise), el("small", "", meta));
+    row.append(copy);
+    if (lastSet) {
+      const value = el("span", "exercise-value");
+      const weightAndReps = lastSet.weight ? setDescription(lastSet) : fmt(lastSet.reps) + " повт.";
+      value.append(el("b", "", weightAndReps), el("small", "", "из последней записи"));
+      row.append(value);
+    }
     const arrow = icon("chevron"); arrow.classList.add("row-arrow");
-    row.append(badge, copy, arrow); row.addEventListener("click", () => openRecord(exercise.exercise)); list.append(row);
+    row.append(arrow); row.addEventListener("click", () => openRecord(exercise.exercise)); list.append(row);
   }
 }
 
@@ -182,8 +241,11 @@ function workoutDayCard(workout, opened = false) {
   const details = el("details", "history-item"), summary = el("summary"), copy = el("div");
   details.dataset.date = workout.date;
   details.open = opened;
-  const badge = el("span", "history-icon"); badge.append(icon("history"));
-  copy.append(el("h3", "", dateLabel(workout.date, { day: "numeric", month: "long", year: "numeric" })), el("p", "", workout.exercises.join(" · ")));
+  const badge = el("span", "history-icon");
+  badge.append(el("strong", "", dateLabel(workout.date, { day: "numeric" })), el("small", "", dateLabel(workout.date, { month: "short" })));
+  const weekday = dateLabel(workout.date, { weekday: "long" });
+  const heading = workout.date.slice(0, 4) === dayKey().slice(0, 4) ? weekday : weekday + ", " + workout.date.slice(0, 4);
+  copy.append(el("h3", "", heading), el("p", "", workout.exercises.join(" · ")));
   const volume = el("div", "history-volume");
   volume.append(el("strong", "", fmt(workout.volume) + " кг"), el("span", "", fmt(workout.sets) + " " + setsLabel(workout.sets)));
   const arrow = icon("down"); arrow.classList.add("history-arrow");
@@ -510,6 +572,9 @@ function progressChart(points, metric) {
 
 function setTab(tab) {
   state.tab = tab;
+  if (tab === "today") renderSessionCard();
+  $("#nav-record").setAttribute("aria-label", tab === "workout" ? "Добавить упражнение" : "Записать подходы");
+  $("#nav-record span").textContent = tab === "workout" ? "Упражнение" : "Запись";
   if (tab !== "progress") progressPicker.close();
   for (const screen of $$(".screen")) screen.hidden = screen.id !== "screen-" + tab;
   for (const button of $$("[data-tab]")) {
@@ -767,7 +832,7 @@ function showWorkout() {
 
 function startWorkout() {
   if (state.draft) { showWorkout(); return; }
-  const planned = advanced.plan?.occurrences.find((item) => item.date === advanced.plan.today && !item.done);
+  const planned = plannedForToday();
   if (planned) startPlan(planned);
   else newDraft();
 }
@@ -811,7 +876,14 @@ function workoutNumbers(items) {
 
 function updateWorkoutCounts() {
   const { planned, done, working, volume } = workoutNumbers(state.draft.items);
-  $("#workout-counts").textContent = planned ? done + " из " + planned + " подходов · " + working + " рабочих · " + fmt(volume) + " кг" : "Добавь упражнение, чтобы записать подходы.";
+  $("#workout-done").textContent = fmt(done);
+  $("#workout-planned").textContent = planned ? "из " + fmt(planned) : "";
+  $("#workout-working").textContent = fmt(working);
+  $("#workout-volume").textContent = fmt(volume);
+  const progress = $("#workout-progress");
+  progress.max = planned || 1;
+  progress.value = done;
+  progress.hidden = !planned;
   $("#finish-workout").disabled = state.finishing || !done;
 }
 

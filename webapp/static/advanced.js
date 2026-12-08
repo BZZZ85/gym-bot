@@ -425,6 +425,7 @@ async function fetchPlan(showError = false) {
     if (run !== advanced.lastPlanRequest) return;
     advanced.plan = result;
     renderTodayPlan();
+    renderSessionCard();
     if ($("#plan-dialog").open) renderPlan();
   } catch (error) {
     if (showError && run === advanced.lastPlanRequest) showPlanError(error.message);
