@@ -1,6 +1,9 @@
+import base64
+import io
 import json
 import os
 import unittest
+import wave
 from unittest.mock import patch
 
 from pydantic import ValidationError
@@ -21,6 +24,9 @@ def response(reply="", actions=()):
 
 class AssistantTests(unittest.TestCase):
     def setUp(self):
+        keys = patch.dict(os.environ, {"GEMINI_API_KEY": "", "OPENAI_API_KEY": ""})
+        keys.start()
+        self.addCleanup(keys.stop)
         self.turn = assistant.AssistantTurn(
             message="Тогда ещё один с тем же весом на шесть.",
             history=[{"user": "Пожал 60 на восемь", "assistant": "Жим лёжа · 60 кг × 8"}],
@@ -96,6 +102,59 @@ class AssistantTests(unittest.TestCase):
         payload["history"] *= 7
         with self.assertRaises(ValidationError):
             assistant.AssistantTurn.model_validate(payload)
+
+    def test_gemini_receives_the_followup_and_preserves_context_and_action_validation(self):
+        result = {"reply": "", "actions": [action("set", weight=60, reps=6)]}
+        content = {"parts": [{"text": "internal", "thought": True}, {"text": json.dumps(result)}]}
+        raw = assistant.encoded({"candidates": [{"finishReason": "STOP", "content": content}]})
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test-gemini", "OPENAI_API_KEY": "test-other",
+                                     "GEMINI_MODEL": "test-model"}), \
+             patch.object(assistant, "urlopen", return_value=io.BytesIO(raw)) as network:
+            self.assertEqual(assistant.provider_name(), "Gemini")
+            reply = assistant.answer(self.turn)
+        request = network.call_args.args[0]
+        self.assertEqual(request.full_url, "https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent")
+        headers = {k.lower(): v for k, v in request.header_items()}
+        self.assertEqual(headers["x-goog-api-key"], "test-gemini")
+        self.assertNotIn("authorization", headers)
+        payload = json.loads(request.data)
+        self.assertEqual(json.loads(payload["contents"][0]["parts"][0]["text"]), self.turn.model_dump())
+        self.assertIn("actions", payload["generationConfig"]["responseJsonSchema"]["required"])
+        self.assertEqual(reply.model_dump(), result)
+
+    def test_gemini_errors_never_apply_partial_actions_or_fall_back_to_another_key(self):
+        content = {"parts": [{"text": json.dumps({"reply": "", "actions": [action("set", reps=6, weight=60)]})}]}
+        bad = {"parts": [{"text": json.dumps({"reply": "", "actions": [action("save")]})}]}
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test", "OPENAI_API_KEY": "test"}), \
+             patch.object(assistant, "provider_request") as other:
+            for candidate in [{"finishReason": "MAX_TOKENS", "content": content}, {"finishReason": "SAFETY"},
+                              {"finishReason": "STOP", "content": bad}]:
+                with self.subTest(candidate=candidate), patch.object(assistant, "send_request",
+                        return_value=assistant.encoded({"candidates": [candidate]})), self.assertRaises(assistant.AssistantError):
+                    assistant.answer(self.turn)
+            other.assert_not_called()
+
+    def test_gemini_transcribes_the_recording_and_wraps_spoken_pcm_for_playback(self):
+        with patch.dict(os.environ, {"GEMINI_API_KEY": "test"}):
+            transcript = [{"text": json.dumps({"text": " Во втором получилось только шесть "})}]
+            with patch.object(assistant, "gemini_generate", return_value=transcript) as generate:
+                self.assertEqual(assistant.transcribe(b"sample", "audio/wav"), {"text": "Во втором получилось только шесть"})
+                part = generate.call_args.args[1][0]["inlineData"]
+                self.assertEqual(part["mimeType"], "audio/wav")
+                self.assertEqual(base64.b64decode(part["data"]), b"sample")
+                with self.assertRaises(assistant.AssistantError):
+                    assistant.transcribe(b"sample", "audio/webm")
+                generate.assert_called_once()
+            pcm = bytes([0, 0, 10, 0]) * 40
+            data = {"mimeType": "audio/L16;codec=pcm;rate=24000", "data": base64.b64encode(pcm).decode()}
+            with patch.object(assistant, "gemini_generate", return_value=[{"inlineData": data}]) as generate:
+                audio = assistant.speak(assistant.SpeechText(text="С каким весом?"))
+                self.assertEqual(generate.call_args.args[2]["responseModalities"], ["AUDIO"])
+            with wave.open(io.BytesIO(audio)) as wav:
+                self.assertEqual((wav.getframerate(), wav.getnchannels(), wav.getsampwidth()), (24000, 1, 2))
+                self.assertEqual(wav.readframes(wav.getnframes()), pcm)
+            with patch.object(assistant, "gemini_generate", return_value=[{"text": ""}]), self.assertRaises(assistant.AssistantError):
+                assistant.speak(assistant.SpeechText(text="С каким весом?"))
 
 
 if __name__ == "__main__":

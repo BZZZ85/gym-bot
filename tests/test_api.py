@@ -98,7 +98,7 @@ class ApiTests(unittest.TestCase):
     def test_assistant_endpoints_require_telegram_and_use_the_server_provider(self):
         turn = {"message": "Сколько я сделал?", "history": [], "context": {
             "mode": "record", "confirming": False, "selected": None, "exercises": [], "current": [], "recent": [], "timer": "Пауза"}}
-        with patch("webapp.assistant.provider_request") as provider:
+        with patch.dict(os.environ, {"GEMINI_API_KEY": ""}), patch("webapp.assistant.provider_request") as provider:
             for route, args in (("/api/assistant", {"json": turn}), ("/api/assistant/speech", {"json": {"text": "Ответ"}}),
                                 ("/api/assistant/transcribe", {"content": b"voice"})):
                 self.assertEqual(self.client.post(route, **args).status_code, 401)

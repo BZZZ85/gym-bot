@@ -304,7 +304,10 @@
 
   <section id="assistant-chat" class="assistant-chat" aria-label="Разговор с ИИ" hidden>
     <div id="assistant-messages" class="assistant-messages" role="log" aria-label="Сообщения"></div>
-    <label class="assistant-sound"><input id="assistant-sound" type="checkbox" checked>Озвучивать ответы ИИ</label>
+    <div class="assistant-controls">
+      <label class="assistant-sound"><input id="assistant-sound" type="checkbox" checked>Озвучивать ответы ИИ</label>
+      <button type="button" id="assistant-end" class="text-button">Закончить разговор</button>
+    </div>
     <audio id="assistant-player" aria-label="Ответ ИИ" controls hidden></audio>
     <small id="assistant-audio-status" role="status"></small>
   </section>

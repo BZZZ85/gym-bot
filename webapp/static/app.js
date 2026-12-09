@@ -115,7 +115,7 @@ async function loadData() {
   try {
     const [summary, exercises, history] = await Promise.all([api("/api/summary"), api("/api/exercises"), api("/api/history")]);
     Object.assign(state, { summary, exercises, history });
-    voiceControls.configure(summary.assistant_enabled === true);
+    voiceControls.configure(summary.assistant_enabled === true, summary.assistant_provider);
     const account = demo ? "demo" : summary.user?.id;
     const opening = !state.draftKey && account;
     if (opening) restoreDraft(account);

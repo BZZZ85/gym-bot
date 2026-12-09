@@ -298,6 +298,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .voice-options .voice-help { margin: 0; }
 .voice-options .voice-help[open] { flex-basis: 100%; }
 .assistant-chat { margin: 10px 0; }
+.assistant-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; }
 .assistant-messages { max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; }
 .assistant-message { margin: 0 0 6px; padding: 8px 12px; background: var(--tint); border-radius: 10px; font-size: 14px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .assistant-message strong { display: block; color: var(--muted); font-size: 12px; }

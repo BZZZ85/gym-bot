@@ -8,7 +8,7 @@ const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]));
 for (const script of scripts) {
   for (const match of script.matchAll(/\$\("#([^"\s]+)"\)/g)) assert.ok(ids.has(match[1]), 'Missing HTML id: '+match[1]);
 }
-function environment(search='', SpeechRecognition, storage=new Map()) {
+function environment(search='', SpeechRecognition, storage=new Map(), media={}) {
  const nodes=new Map();
  const node = (selector) => {
    if (!nodes.has(selector)) {
@@ -32,9 +32,9 @@ function environment(search='', SpeechRecognition, storage=new Map()) {
  let now=Date.UTC(2026,10,22,10); let intervalId=0;
  class Clock extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
  const fetchCalls=[];
- const context=vm.createContext({console,Date:Clock,Intl,Map,Set,Math,JSON,Number,String,URL,URLSearchParams,Uint8Array,Error,AbortController,
+ const context=vm.createContext({console,Date:Clock,Intl,Map,Set,Math,JSON,Number,String,URL,URLSearchParams,Uint8Array,Error,AbortController,Blob,
  crypto:require('node:crypto').webcrypto,
- navigator:{},location:{search,origin:'http://localhost',protocol:'http:'},window:{SpeechRecognition,Telegram:undefined,scrollTo(){},addEventListener(){}},
+ navigator:{mediaDevices:media.devices},location:{search,origin:'http://localhost',protocol:'http:'},window:{SpeechRecognition,MediaRecorder:media.Recorder,Telegram:undefined,scrollTo(){},addEventListener(){}},
  document:{documentElement:node('html'),body:node('body'),querySelector:node,querySelectorAll:()=>[],createElement:()=>node('created-'+Math.random()),createElementNS:()=>node('created-'+Math.random()),addEventListener(){},hidden:false},
  localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
  setTimeout:()=>1,clearTimeout(){},setInterval:()=>++intervalId,clearInterval(){},
@@ -192,11 +192,56 @@ async function checkAssistantConversation() {
  assert.equal(starts.length, 1, 'The assistant never reopens the microphone automatically');
 }
 
+async function checkAssistantMicrophoneSession() {
+ const track = {readyState:'live', enabled:true, stop(){this.readyState='ended'}};
+ const stream = {getTracks:()=>[track], getAudioTracks:()=>[track]};
+ let grants = 0;
+ class Recorder {
+   static isTypeSupported(type) { return type.startsWith('audio/ogg'); }
+   start() { this.state = 'recording'; }
+   stop() {
+     this.state = 'inactive';
+     this.ondataavailable({data:new Blob(['audio sample'])});
+     this.onstop();
+   }
+ }
+ const devices = {async getUserMedia(){grants++;return stream}};
+ const e = environment('', undefined, new Map(), {devices, Recorder});
+ const turns = [];
+ e.context.fetch = async (url, options) => {
+   if (url === '/api/assistant/transcribe') {
+     assert.equal(options.body.type, 'audio/ogg;codecs=opus');
+     return {ok:true,json:async()=>({text:'Как прошла моя тренировка?'})};
+   }
+   assert.equal(url, '/api/assistant');
+   turns.push(JSON.parse(options.body));
+   return {ok:true,json:async()=>({reply:'Давай обсудим подходы.',actions:[]})};
+ };
+ e.run('voiceControls.configure(true,"Gemini"); $("#assistant-sound").checked = false');
+ openVoiceRecord(e);
+ const mic = e.nodes.get('#voice-input');
+ const settle = () => new Promise(resolve=>setImmediate(resolve));
+ for (let i=0; i<2; i++) {
+   if (i) mic.click();
+   await settle();
+   assert.equal(track.enabled,true);
+   mic.click();
+   await settle();
+   assert.equal(track.enabled,false, 'The track stays muted between voice messages');
+ }
+ assert.equal(grants,1,'A second voice turn reuses the active microphone permission');
+ assert.equal(turns[1].history[0].assistant,'Давай обсудим подходы.');
+ e.nodes.get('#assistant-end').click();
+ assert.equal(track.readyState,'ended','Ending the conversation releases the microphone');
+ assert.equal(e.nodes.get('#assistant-chat').hidden,true);
+}
+
 (async()=>{
  checkSpeechEvents();
  checkVoiceFallback();
  checkVoiceVisibility();
  await checkAssistantConversation();
+ await checkAssistantMicrophoneSession();
  const e=environment();
  assert.equal(e.nodes.get('#welcome').hidden,false);
  assert.equal(e.nodes.get('#voice-status').textContent, 'Диктовка с клавиатуры');

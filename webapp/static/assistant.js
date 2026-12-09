@@ -92,6 +92,47 @@ function correctLastVoiceSet(session, action) {
   return "Исправил последний подход · " + item.exercise + " · " + fmt(values.weight) + " кг × " + values.reps;
 }
 
+async function prepareAssistantAudio(blob, provider) {
+  const media = blob.type.split(";")[0];
+  if (provider !== "Gemini" || media === "audio/ogg" || media === "audio/wav") return blob;
+  // Telegram WebViews usually record WebM or MP4. Decode locally to the mono WAV Gemini accepts.
+  const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  let decoded;
+  try {
+    const context = new OfflineContext(1, 1, 16000);
+    decoded = await context.decodeAudioData(await blob.arrayBuffer());
+  } catch (_) {
+    throw new VoiceCommandError("Не удалось прочитать запись микрофона. Можно продиктовать сообщение с клавиатуры.");
+  }
+  const dataSize = decoded.length * 2;
+  if (!dataSize || dataSize + 44 > 4 * 1024 * 1024) throw new VoiceCommandError("Запиши короткую фразу ещё раз.");
+  const wave = new DataView(new ArrayBuffer(44 + dataSize));
+  function marker(offset, name) {
+    for (let i = 0; i < name.length; i++) wave.setUint8(offset + i, name.charCodeAt(i));
+  }
+  marker(0, "RIFF");
+  wave.setUint32(4, dataSize + 36, true);
+  marker(8, "WAVE");
+  marker(12, "fmt ");
+  wave.setUint32(16, 16, true);
+  wave.setUint16(20, 1, true);
+  wave.setUint16(22, 1, true);
+  wave.setUint32(24, decoded.sampleRate, true);
+  wave.setUint32(28, decoded.sampleRate * 2, true);
+  wave.setUint16(32, 2, true);
+  wave.setUint16(34, 16, true);
+  marker(36, "data");
+  wave.setUint32(40, dataSize, true);
+  const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i));
+  for (let i = 0; i < decoded.length; i++) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i];
+    const sample = Math.max(-1, Math.min(1, sum / channels.length));
+    wave.setInt16(44 + i * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
+  }
+  return new Blob([wave.buffer], { type: "audio/wav" });
+}
+
 function setupAssistantChat(isActive, dispatch, sync) {
   const panel = $("#assistant-chat"), log = $("#assistant-messages");
   const sound = $("#assistant-sound"), player = $("#assistant-player"), audioStatus = $("#assistant-audio-status");
@@ -134,6 +175,9 @@ function setupAssistantChat(isActive, dispatch, sync) {
       if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
         const utterance = new window.SpeechSynthesisUtterance(text);
         utterance.lang = "ru-RU";
+        utterance.onerror = () => {
+          if (controller === playback && isActive(session)) audioStatus.textContent = "Телефон не смог озвучить ответ.";
+        };
         window.speechSynthesis.speak(utterance);
       } else audioStatus.textContent = "Озвучка сейчас недоступна.";
     }
@@ -159,8 +203,10 @@ function setupAssistantChat(isActive, dispatch, sync) {
       if (audio) {
         session.status.textContent = "Распознаю запись…";
         if (!audio.size || audio.size > 4 * 1024 * 1024) throw new VoiceCommandError("Запиши короткую фразу ещё раз.");
-        const result = await api("/api/assistant/transcribe", { method: "POST", body: audio,
-          headers: { "Content-Type": audio.type }, controller, timeoutMs: 42000 });
+        const recording = await prepareAssistantAudio(audio, session.provider);
+        if (!active()) return;
+        const result = await api("/api/assistant/transcribe", { method: "POST", body: recording,
+          headers: { "Content-Type": recording.type }, controller, timeoutMs: 42000 });
         if (!active()) return;
         text = result.text;
       }
