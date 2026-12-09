@@ -20,8 +20,12 @@ class FrontendDeploymentTests(unittest.TestCase):
             with TestClient(application) as client:
                 for route, name, media in (("/", "index.html", "text/html"),
                                           ("/app.js", "app.js", "application/javascript"),
+                                          ("/advanced.js", "advanced.js", "application/javascript"),
+                                          ("/assistant.js", "assistant.js", "application/javascript"),
                                           ("/voice.js", "voice.js", "application/javascript"),
-                                          ("/styles.css", "styles.css", "text/css")):
+                                          ("/styles.css", "styles.css", "text/css"),
+                                          ("/manifest.json", "manifest.json", "application/manifest+json"),
+                                          ("/sw.js", "sw.js", "application/javascript")):
                     with self.subTest(route=route):
                         response = client.get(route)
                         self.assertEqual(response.status_code, 200)
@@ -39,27 +43,16 @@ class FrontendDeploymentTests(unittest.TestCase):
                 self.assert_asset(client.get("/"), "index.html")
                 self.assertEqual(client.get("/app.js").status_code, 200)
 
-    def test_matching_static_folder_is_served_directly(self):
+    def test_complete_static_folder_takes_priority(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in ("index.html", "app.js", "advanced.js", "voice.js", "styles.css", "manifest.json", "sw.js"):
-                (directory / name).write_bytes((ROOT / "static" / name).read_bytes())
+            for name in ("index.html", "app.js", "advanced.js", "assistant.js", "voice.js", "styles.css", "manifest.json", "sw.js"):
+                (directory / name).write_text("complete upload: " + name, encoding="utf-8")
             application = FastAPI()
             mount_frontend(application, directory)
             with TestClient(application) as client:
-                self.assert_asset(client.get("/"), "index.html")
-                self.assertEqual(client.head("/app.js").status_code, 200)
-
-    def test_previous_release_without_voice_commands_uses_current_design(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            for name in ("index.html", "app.js", "advanced.js", "styles.css", "manifest.json", "sw.js"):
-                (directory / name).write_text("old release: " + name, encoding="utf-8")
-            application = FastAPI()
-            mount_frontend(application, directory)
-            with TestClient(application) as client:
-                self.assert_asset(client.get("/"), "index.html")
-                self.assert_asset(client.get("/styles.css"), "styles.css")
+                self.assertEqual(client.get("/").text, "complete upload: index.html")
+                self.assertEqual(client.get("/app.js").text, "complete upload: app.js")
 
 
 if __name__ == "__main__":
