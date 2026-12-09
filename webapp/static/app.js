@@ -39,6 +39,8 @@ function setupAppearance() {
     const surface = colors.section_bg_color || colors.bg_color || (dark ? "#1d2326" : "#ffffff");
     root.style.setProperty("--page", page);
     root.style.setProperty("--surface", surface);
+    root.style.setProperty("--ink", colors.text_color || "");
+    root.style.setProperty("--line", colors.section_separator_color || "");
     $('meta[name="theme-color"]').setAttribute("content", page);
     if (inTelegram && tg.isVersionAtLeast?.("6.1")) {
       try {
@@ -51,6 +53,13 @@ function setupAppearance() {
   theme();
   system?.addEventListener?.("change", theme);
   tg?.onEvent?.("themeChanged", theme);
+  function updateToolbar() {
+    // Separate thresholds keep the title stable while the sticky bar changes height.
+    if (window.scrollY > 96) root.classList.add("compact-toolbar");
+    else if (window.scrollY < 20) root.classList.remove("compact-toolbar");
+  }
+  window.addEventListener("scroll", updateToolbar, { passive: true });
+  updateToolbar();
   const viewport = window.visualViewport;
   if (viewport) {
     let restingHeight = viewport.height, width = viewport.width;
@@ -198,15 +207,7 @@ function renderWeek(today) {
   const trainingDays = days.filter(day => day.trained).length;
   const dayWord = countLabel(trainingDays, { one: "день", few: "дня", many: "дней" });
   $("#week-count").textContent = fmt(trainingDays);
-  $("#week-caption").textContent = dayWord + " из 7";
-  const dial = $("#week-dial");
-  dial.setAttribute("aria-label", "С тренировками — " + trainingDays + " " + dayWord + " из семи");
-  const arc = 360 / days.length;
-  const segments = days.map((day, i) => {
-    const start = i * arc, end = (i + 1) * arc;
-    return (day.trained ? "var(--accent)" : "#485358") + " " + start + "deg " + (end - 4) + "deg, transparent " + (end - 4) + "deg " + end + "deg";
-  });
-  dial.style.setProperty("--day-arcs", segments.join(", "));
+  $("#week-caption").textContent = dayWord + " занятий";
   const strip = $("#week-strip");
   strip.replaceChildren();
   for (const { date, sets, trained } of days) {
@@ -215,12 +216,12 @@ function renderWeek(today) {
     day.title = dateLabel(date) + " · " + (trained ? fmt(sets) + " " + workSetsLabel(sets) : "Нет записей");
     day.setAttribute("aria-label", day.title + ". Открыть в истории");
     if (date === today) day.setAttribute("aria-current", "date");
-    const track = el("span", "week-track");
-    const bar = el("span", sets ? "week-bar" : "week-zero");
-    if (sets) bar.style.setProperty("--height", (sets / peak * 100) + "%");
-    if (trained) bar.append(el("b", "", fmt(sets)));
-    track.append(bar);
-    day.append(track, el("span", "week-label", dateLabel(date, { weekday: "short" })));
+    if (trained) {
+      day.classList.add("trained");
+      day.style.setProperty("--day-load", (sets / peak * 100) + "%");
+    }
+    day.append(el("span", "week-label", dateLabel(date, { weekday: "short" })),
+               el("span", "week-date", dateLabel(date, { day: "numeric" })));
     day.addEventListener("click", () => openHistoryDay(date));
     strip.append(day);
   }
