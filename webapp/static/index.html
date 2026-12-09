@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f4f0">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
   <title>GYM — дневник тренировок</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
@@ -32,6 +36,7 @@
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="m4 16 11-11a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5Zm9-9 4 4"/></symbol>
     <symbol id="i-award" viewBox="0 0 24 24"><circle cx="12" cy="9" r="5"/><path d="m8.5 12.5-2 8 5.5-3 5.5 3-2-8"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="12" rx="4"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-4 0h8"/></symbol>
   </svg>
 
   <header class="app-header">
@@ -243,6 +248,12 @@
       <div id="last-entry" class="last-entry" hidden>
         <span id="last-entry-text"></span>
         <button id="copy-last" class="text-button" type="button"><svg><use href="#i-replay"/></svg>Повторить подходы</button>
+      </div>
+      <div class="voice-entry" id="voice-entry">
+        <button id="voice-input" class="voice-button" type="button" aria-pressed="false">
+          <span class="voice-button-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
+          <span><strong>Голосовой ввод</strong><small id="voice-status" role="status" aria-live="polite">Скажите, например, «80 на 8»</small></span>
+        </button>
       </div>
       <p id="quick-previous-note" class="panel-meta quick-previous-note" hidden></p>
       <div class="sets-header" aria-hidden="true"><span>№</span><span>Вес, кг</span><span>Повторения</span><span></span></div>

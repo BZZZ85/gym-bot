@@ -1,0 +1,12 @@
+{
+  "name": "GYM — дневник тренировок",
+  "short_name": "GYM",
+  "description": "Записывай подходы, отдых и прогресс в одном месте",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f4f0",
+  "theme_color": "#f5f4f0"
+}

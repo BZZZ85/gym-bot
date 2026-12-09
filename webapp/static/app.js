@@ -29,6 +29,7 @@ const uuid = () => crypto.randomUUID?.() || "10000000-1000-4000-8000-10000000000
 tg?.ready();
 tg?.expand();
 try { tg?.setHeaderColor("#f5f4f0"); tg?.setBackgroundColor("#f5f4f0"); } catch (_) { /* Older Telegram clients. */ }
+if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 async function api(url, options = {}) {
@@ -697,6 +698,55 @@ function renumber() {
 function updateVolume() {
   const total = $$("#set-rows .set-row").reduce((sum, row) => sum + Number($(".weight-input", row).value) * Number($(".reps-input", row).value), 0);
   $("#form-volume").textContent = fmt(total) + " кг";
+}
+
+function setupVoiceInput() {
+  const button = $("#voice-input");
+  const status = $("#voice-status");
+  if (!button || !status) return;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    button.disabled = true;
+    status.textContent = "Голосовой ввод недоступен в этом браузере";
+    return;
+  }
+  const recognition = new Recognition();
+  recognition.lang = "ru-RU";
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+  let listening = false;
+  const numberWords = { ноль: 0, один: 1, одна: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10 };
+  const extractNumbers = (text) => {
+    const normalized = text.toLocaleLowerCase("ru-RU").replace(/,/g, ".");
+    const withDigits = normalized.replace(/\b(ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять)\b/g, (word) => String(numberWords[word]));
+    return [...withDigits.matchAll(/\d+(?:\.\d+)?/g)].map((match) => Number(match[0])).filter(Number.isFinite).slice(-2);
+  };
+  const setStatus = (text) => { status.textContent = text; };
+  const applyTranscript = (transcript) => {
+    const numbers = extractNumbers(transcript);
+    if (numbers.length < 2) { setStatus("Скажите вес и повторения, например «80 на 8»"); return; }
+    const [weight, reps] = numbers;
+    const rows = $$("#set-rows .set-row");
+    const row = rows.find((item) => !$(".weight-input", item).value && !$(".reps-input", item).value) || rows.at(-1);
+    if (!row) { addSet(); return applyTranscript(transcript); }
+    $(".weight-input", row).value = Math.min(2000, Math.max(0, weight));
+    $(".reps-input", row).value = Math.min(1000, Math.max(1, Math.round(reps)));
+    updateVolume();
+    setStatus("Заполнено: " + fmt(weight) + " кг × " + Math.round(reps));
+    tg?.HapticFeedback?.impactOccurred("light");
+  };
+  recognition.onstart = () => { listening = true; button.setAttribute("aria-pressed", "true"); setStatus("Слушаю… скажите вес и повторения"); };
+  recognition.onresult = (event) => {
+    const transcript = [...event.results].map((result) => result[0].transcript).join(" ");
+    setStatus(transcript);
+    if (event.results[event.results.length - 1].isFinal) applyTranscript(transcript);
+  };
+  recognition.onerror = (event) => { setStatus(event.error === "not-allowed" ? "Разрешите доступ к микрофону" : "Не разобрала. Попробуйте ещё раз"); };
+  recognition.onend = () => { listening = false; button.setAttribute("aria-pressed", "false"); };
+  button.addEventListener("click", () => {
+    if (listening) { recognition.stop(); return; }
+    try { recognition.start(); } catch (_) { setStatus("Нажмите ещё раз, чтобы начать запись"); }
+  });
 }
 
 function syncTelegramBackButton() {
@@ -1502,6 +1552,7 @@ async function demoApi(url, options = {}) {
 }
 
 const recordPicker = createExercisePicker($("#record-picker"), true, updatePreviousSets);
+setupVoiceInput();
 const progressPicker = createExercisePicker($("#progress-picker"), false, renderProgress);
 const workoutPicker = createExercisePicker($("#workout-picker"), true, () => addExerciseToWorkout(workoutPicker.value));
 
