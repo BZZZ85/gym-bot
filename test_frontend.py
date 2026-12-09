@@ -9,6 +9,10 @@ from webapp.main import ROOT, mount_frontend
 
 
 class FrontendDeploymentTests(unittest.TestCase):
+    def assert_asset(self, response, name):
+        expected = (ROOT / "static" / name).read_text(encoding="utf-8")
+        self.assertEqual(response.text.replace("\r\n", "\n"), expected)
+
     def test_missing_static_folder_still_serves_the_full_app(self):
         with tempfile.TemporaryDirectory() as temporary:
             application = FastAPI()
@@ -21,7 +25,7 @@ class FrontendDeploymentTests(unittest.TestCase):
                         response = client.get(route)
                         self.assertEqual(response.status_code, 200)
                         self.assertIn(media, response.headers["content-type"])
-                        self.assertEqual(response.text, (ROOT / "static" / name).read_text(encoding="utf-8"))
+                        self.assert_asset(response, name)
                 self.assertEqual(client.get("/api/nonexistent").status_code, 404)
 
     def test_partial_upload_uses_one_consistent_bundle(self):
@@ -31,30 +35,30 @@ class FrontendDeploymentTests(unittest.TestCase):
             application = FastAPI()
             mount_frontend(application, directory)
             with TestClient(application) as client:
-                self.assertEqual(client.get("/").text, (ROOT / "static/index.html").read_text(encoding="utf-8"))
+                self.assert_asset(client.get("/"), "index.html")
                 self.assertEqual(client.get("/app.js").status_code, 200)
 
     def test_matching_static_folder_is_served_directly(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in ("index.html", "app.js", "styles.css"):
-                (directory / name).write_text((ROOT / "static" / name).read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+            for name in ("index.html", "app.js", "advanced.js", "styles.css", "manifest.json", "sw.js"):
+                (directory / name).write_bytes((ROOT / "static" / name).read_bytes())
             application = FastAPI()
             mount_frontend(application, directory)
             with TestClient(application) as client:
-                self.assertEqual(client.get("/").text, (ROOT / "static/index.html").read_text(encoding="utf-8"))
+                self.assert_asset(client.get("/"), "index.html")
                 self.assertEqual(client.head("/app.js").status_code, 200)
 
-    def test_old_complete_static_folder_cannot_override_current_design(self):
+    def test_previous_release_without_manifest_and_worker_uses_current_design(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in ("index.html", "app.js", "styles.css"):
+            for name in ("index.html", "app.js", "advanced.js", "styles.css"):
                 (directory / name).write_text("old release: " + name, encoding="utf-8")
             application = FastAPI()
             mount_frontend(application, directory)
             with TestClient(application) as client:
-                self.assertEqual(client.get("/").text, (ROOT / "static/index.html").read_text(encoding="utf-8"))
-                self.assertEqual(client.get("/styles.css").text, (ROOT / "static/styles.css").read_text(encoding="utf-8"))
+                self.assert_asset(client.get("/"), "index.html")
+                self.assert_asset(client.get("/styles.css"), "styles.css")
 
 
 if __name__ == "__main__":

@@ -1,29 +1,43 @@
 const fs = require('node:fs');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
-const source = fs.readFileSync('webapp/static/app.js','utf8');
 const html = fs.readFileSync('webapp/static/index.html','utf8');
+const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="\.\/([^"]+)"[^>]*>/g)]
+  .map(match => fs.readFileSync('webapp/static/' + match[1], 'utf8'));
 const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]));
-for (const match of source.matchAll(/\$\("#([^"\s]+)"\)/g)) assert.ok(ids.has(match[1]), 'Missing HTML id: '+match[1]);
+for (const script of scripts) {
+  for (const match of script.matchAll(/\$\("#([^"\s]+)"\)/g)) assert.ok(ids.has(match[1]), 'Missing HTML id: '+match[1]);
+}
 function environment(search='') {
  const nodes=new Map();
- const node=(selector)=>{if(!nodes.has(selector))nodes.set(selector,{hidden:true,textContent:'',value:'',dataset:{},classList:{add(){},toggle(){}},setAttribute(){},removeAttribute(){},addEventListener(){},append(){},replaceChildren(){},style:{}});return nodes.get(selector)};
+ const node = (selector) => {
+   if (!nodes.has(selector)) {
+     nodes.set(selector, {
+       hidden: true, textContent: '', value: '', dataset: {},
+       querySelector: child => node(selector + ' ' + child), querySelectorAll: () => [],
+       classList: { add(){}, toggle(){} }, style: { setProperty(){} },
+       setAttribute(){}, removeAttribute(){}, addEventListener(){}, append(){}, replaceChildren(){},
+     });
+   }
+   return nodes.get(selector);
+ };
  let now=Date.UTC(2026,10,22,10); let intervalId=0;
  class Clock extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
  const storage=new Map(), fetchCalls=[];
  const context=vm.createContext({console,Date:Clock,Intl,Map,Set,Math,JSON,Number,String,URL,URLSearchParams,Uint8Array,Error,AbortController,
  crypto:require('node:crypto').webcrypto,
- location:{search,origin:'http://localhost'},window:{Telegram:undefined,scrollTo(){}},
+ navigator:{},location:{search,origin:'http://localhost',protocol:'http:'},window:{Telegram:undefined,scrollTo(){}},
  document:{querySelector:node,querySelectorAll:()=>[],createElement:()=>node('created-'+Math.random()),createElementNS:()=>node('created-'+Math.random()),addEventListener(){},hidden:false},
  localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
  setTimeout:()=>1,clearTimeout(){},setInterval:()=>++intervalId,clearInterval(){},
  fetch:async(...args)=>{fetchCalls.push(args);return {ok:false,status:401,json:async()=>({detail:'Повторите вход'})}}});
- vm.runInContext(source,context);
+ for (const script of scripts) vm.runInContext(script,context);
  return {context,nodes,fetchCalls,setNow(value){now=value},run:code=>vm.runInContext(code,context)};
 }
 (async()=>{
  const e=environment();
  assert.equal(e.nodes.get('#welcome').hidden,false);
+ assert.equal(e.nodes.get('#voice-input').disabled,true,'Show the voice control with a status when speech recognition is unavailable');
  assert.equal(e.fetchCalls.length,0,'Landing must not fetch private data');
  assert.equal(e.run('filteredExercises([{exercise:"Жим лёжа"},{exercise:"Присед"}]," ЛЕЖА ").length'),1);
  assert.equal(e.run('filteredExercises([{exercise:"Присед"}],"жим").length'),0);
