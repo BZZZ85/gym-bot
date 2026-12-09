@@ -7,7 +7,7 @@ const zlib = require("node:zlib");
 const assert = require("node:assert/strict");
 
 const root = path.resolve(__dirname);
-const names = ["index.html", "advanced.js", "app.js", "styles.css", "manifest.json", "sw.js"];
+const names = ["index.html", "advanced.js", "voice.js", "app.js", "styles.css", "manifest.json", "sw.js"];
 const assets = Object.fromEntries(names.map(name => [name, fs.readFileSync(path.join(root, "webapp/static", name), "utf8")]));
 const encoded = zlib.deflateSync(Buffer.from(JSON.stringify(assets), "utf8"), { level: 9 }).toString("base64");
 const mainPath = path.join(root, "webapp/main.py");

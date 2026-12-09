@@ -20,6 +20,7 @@ class FrontendDeploymentTests(unittest.TestCase):
             with TestClient(application) as client:
                 for route, name, media in (("/", "index.html", "text/html"),
                                           ("/app.js", "app.js", "application/javascript"),
+                                          ("/voice.js", "voice.js", "application/javascript"),
                                           ("/styles.css", "styles.css", "text/css")):
                     with self.subTest(route=route):
                         response = client.get(route)
@@ -41,7 +42,7 @@ class FrontendDeploymentTests(unittest.TestCase):
     def test_matching_static_folder_is_served_directly(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in ("index.html", "app.js", "advanced.js", "styles.css", "manifest.json", "sw.js"):
+            for name in ("index.html", "app.js", "advanced.js", "voice.js", "styles.css", "manifest.json", "sw.js"):
                 (directory / name).write_bytes((ROOT / "static" / name).read_bytes())
             application = FastAPI()
             mount_frontend(application, directory)
@@ -49,10 +50,10 @@ class FrontendDeploymentTests(unittest.TestCase):
                 self.assert_asset(client.get("/"), "index.html")
                 self.assertEqual(client.head("/app.js").status_code, 200)
 
-    def test_previous_release_without_manifest_and_worker_uses_current_design(self):
+    def test_previous_release_without_voice_commands_uses_current_design(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in ("index.html", "app.js", "advanced.js", "styles.css"):
+            for name in ("index.html", "app.js", "advanced.js", "styles.css", "manifest.json", "sw.js"):
                 (directory / name).write_text("old release: " + name, encoding="utf-8")
             application = FastAPI()
             mount_frontend(application, directory)

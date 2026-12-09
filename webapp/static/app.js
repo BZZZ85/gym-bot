@@ -573,6 +573,7 @@ function progressChart(points, metric) {
 
 function setTab(tab) {
   state.tab = tab;
+  voiceControls.sync();
   if (tab === "today") renderSessionCard();
   $("#nav-record").setAttribute("aria-label", tab === "workout" ? "Добавить упражнение" : "Записать подходы");
   $("#nav-record span").textContent = tab === "workout" ? "Упражнение" : "Запись";
@@ -678,6 +679,7 @@ function addSet(weight = "", reps = "", kind = "work") {
   $("#set-rows").append(row);
   renumber();
   updateVolume();
+  return row;
 }
 
 function renumber() {
@@ -700,55 +702,6 @@ function updateVolume() {
   $("#form-volume").textContent = fmt(total) + " кг";
 }
 
-function setupVoiceInput() {
-  const button = $("#voice-input");
-  const status = $("#voice-status");
-  if (!button || !status) return;
-  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Recognition) {
-    button.disabled = true;
-    status.textContent = "Голосовой ввод недоступен в этом браузере";
-    return;
-  }
-  const recognition = new Recognition();
-  recognition.lang = "ru-RU";
-  recognition.interimResults = true;
-  recognition.maxAlternatives = 1;
-  let listening = false;
-  const numberWords = { ноль: 0, один: 1, одна: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10 };
-  const extractNumbers = (text) => {
-    const normalized = text.toLocaleLowerCase("ru-RU").replace(/,/g, ".");
-    const withDigits = normalized.replace(/\b(ноль|один|одна|два|две|три|четыре|пять|шесть|семь|восемь|девять|десять)\b/g, (word) => String(numberWords[word]));
-    return [...withDigits.matchAll(/\d+(?:\.\d+)?/g)].map((match) => Number(match[0])).filter(Number.isFinite).slice(-2);
-  };
-  const setStatus = (text) => { status.textContent = text; };
-  const applyTranscript = (transcript) => {
-    const numbers = extractNumbers(transcript);
-    if (numbers.length < 2) { setStatus("Скажите вес и повторения, например «80 на 8»"); return; }
-    const [weight, reps] = numbers;
-    const rows = $$("#set-rows .set-row");
-    const row = rows.find((item) => !$(".weight-input", item).value && !$(".reps-input", item).value) || rows.at(-1);
-    if (!row) { addSet(); return applyTranscript(transcript); }
-    $(".weight-input", row).value = Math.min(2000, Math.max(0, weight));
-    $(".reps-input", row).value = Math.min(1000, Math.max(1, Math.round(reps)));
-    updateVolume();
-    setStatus("Заполнено: " + fmt(weight) + " кг × " + Math.round(reps));
-    tg?.HapticFeedback?.impactOccurred("light");
-  };
-  recognition.onstart = () => { listening = true; button.setAttribute("aria-pressed", "true"); setStatus("Слушаю… скажите вес и повторения"); };
-  recognition.onresult = (event) => {
-    const transcript = [...event.results].map((result) => result[0].transcript).join(" ");
-    setStatus(transcript);
-    if (event.results[event.results.length - 1].isFinal) applyTranscript(transcript);
-  };
-  recognition.onerror = (event) => { setStatus(event.error === "not-allowed" ? "Разрешите доступ к микрофону" : "Не разобрала. Попробуйте ещё раз"); };
-  recognition.onend = () => { listening = false; button.setAttribute("aria-pressed", "false"); };
-  button.addEventListener("click", () => {
-    if (listening) { recognition.stop(); return; }
-    try { recognition.start(); } catch (_) { setStatus("Нажмите ещё раз, чтобы начать запись"); }
-  });
-}
-
 function syncTelegramBackButton() {
   if (modalStack.some((dialog) => dialog.open)) tg?.BackButton?.show();
   else tg?.BackButton?.hide();
@@ -758,6 +711,7 @@ function openDialog(dialog) {
   if (dialog.open) return;
   dialog.showModal();
   modalStack.push(dialog);
+  voiceControls.sync();
   syncTelegramBackButton();
 }
 
@@ -767,6 +721,7 @@ function closeDialog(dialog) {
 
 let confirmedAction;
 function confirmAction(title, message, label, callback) {
+  $("#confirm-voice-hint").hidden = true;
   $("#confirm-title").textContent = title;
   $("#confirm-message").textContent = message;
   $("#confirm-action").textContent = label;
@@ -804,7 +759,8 @@ async function saveRecord(event) {
   const fingerprint = JSON.stringify({ exercise, entries });
   if (!state.pending || state.pending.fingerprint !== fingerprint) state.pending = { fingerprint, request_id: uuid() };
   state.saving = true; $("#form-error").hidden = true;
-  const controls = $$("input,button", $("#record-form")); controls.forEach((control) => { control.disabled = true; });
+  voiceControls.sync();
+  const controls = $$("input:enabled,button:enabled", $("#record-form")); controls.forEach((control) => { control.disabled = true; });
   $("#save-record span").textContent = "Сохраняем…";
   try {
     const result = await api("/api/records", { method: "POST", body: JSON.stringify({ exercise, entries, group: muscleGroup(exercise), request_id: state.pending.request_id }) });
@@ -842,6 +798,7 @@ function resetTimer(duration = timer.duration) {
   timer.duration = duration;
   timer.remaining = duration;
   timer.paused = false;
+  for (const button of $$("[data-seconds]")) button.setAttribute("aria-pressed", String(Number(button.dataset.seconds) === duration));
   renderTimer();
 }
 function tickTimer() {
@@ -912,10 +869,12 @@ function addExerciseToWorkout(exercise) {
     return;
   }
   const previous = previousSets(exercise);
-  items.push({ id: uuid(), exercise, group: muscleGroup(exercise), sets: previous ? previous.entries.map(draftSet) : [draftSet()] });
+  const item = { id: uuid(), exercise, group: muscleGroup(exercise), sets: previous ? previous.entries.map(draftSet) : [draftSet()] };
+  items.push(item);
   updateDraft();
   renderWorkout();
   $("#workout-exercises").lastElementChild.scrollIntoView({ block: "nearest" });
+  return item;
 }
 
 function workoutNumbers(items) {
@@ -988,6 +947,7 @@ function workoutSetRow(item, set, index, locked) {
 
 function renderWorkout() {
   const draft = state.draft;
+  voiceControls.sync();
   if (!draft) return;
   const locked = Boolean(draft.submission);
   $("#workout-heading").textContent = draft.name;
@@ -1111,6 +1071,7 @@ async function finishWorkout() {
     $("#workout-error").hidden = false;
   } finally {
     state.finishing = false;
+    voiceControls.sync();
   }
 }
 
@@ -1552,9 +1513,9 @@ async function demoApi(url, options = {}) {
 }
 
 const recordPicker = createExercisePicker($("#record-picker"), true, updatePreviousSets);
-setupVoiceInput();
 const progressPicker = createExercisePicker($("#progress-picker"), false, renderProgress);
 const workoutPicker = createExercisePicker($("#workout-picker"), true, () => addExerciseToWorkout(workoutPicker.value));
+const voiceControls = setupVoiceInput();
 
 $("#try-demo").addEventListener("click", () => { location.search = "?demo=1"; });
 $("#retry").addEventListener("click", loadData);
@@ -1637,6 +1598,7 @@ $$("dialog").forEach((dialog) => {
   dialog.addEventListener("close", () => {
     const index = modalStack.lastIndexOf(dialog);
     if (index !== -1) modalStack.splice(index, 1);
+    voiceControls.sync();
     syncTelegramBackButton();
   });
   dialog.addEventListener("cancel", (event) => {
@@ -1654,7 +1616,6 @@ $("#rest-pause").addEventListener("click", () => timer.interval ? stopTimer() : 
 $("#timer-reset").addEventListener("click", () => resetTimer());
 $$("[data-seconds]").forEach((button) => button.addEventListener("click", () => {
   resetTimer(Number(button.dataset.seconds));
-  setPressedButton(button);
 }));
 document.addEventListener("visibilitychange", () => { if (!document.hidden && timer.interval) tickTimer(); });
 bindAdvanced();

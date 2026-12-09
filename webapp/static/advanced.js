@@ -217,7 +217,6 @@ function openRestSettings() {
 
 function restAfterSet(set) {
   resetTimer(state.draft.rest[set.kind] || state.draft.rest.work);
-  for (const button of $$("[data-seconds]")) button.setAttribute("aria-pressed", String(Number(button.dataset.seconds) === timer.duration));
   startTimer();
 }
 
@@ -233,14 +232,16 @@ function nextWorkoutSet(item, set) {
   if (!otherSet || otherSet.done) {
     restAfterSet(set);
     const next = other && other.sets.filter(sameKind).slice(round + 1).find((candidate) => !candidate.done);
-    if (next) focusWorkoutSet(other, next);
-    return;
+    if (!next) return item;
+    focusWorkoutSet(other, next);
+    return other;
   }
   stopTimer();
   timer.paused = false;
   timer.remaining = timer.duration;
   renderTimer();
   focusWorkoutSet(other, otherSet);
+  return other;
 }
 
 function focusWorkoutSet(item, set) {
