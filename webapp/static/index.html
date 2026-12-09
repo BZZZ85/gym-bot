@@ -135,6 +135,7 @@
               <span class="voice-button-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
               <span><strong>Голосовое управление</strong><small id="workout-voice-status" role="status">Включить микрофон</small></span>
             </button>
+            <button id="workout-voice-method" class="text-button" type="button" hidden>Диктовать с клавиатуры</button>
             <details class="voice-help"><summary>Что можно сказать</summary><p>«Выбери жим лёжа», «Подход 80 на 8», «Таймер на полторы минуты», «Пауза», «Продолжи таймер», «Заверши тренировку». Чтобы выключить микрофон, нажми кнопку ещё раз.</p></details>
           </div>
           <div class="workout-overview">
@@ -251,6 +252,7 @@
           <span class="voice-button-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
           <span><strong>Голосовой ввод</strong><small id="voice-status" role="status">Включить микрофон</small></span>
         </button>
+        <button id="voice-method" class="text-button" type="button" hidden>Диктовать с клавиатуры</button>
         <details class="voice-help"><summary>Что можно сказать</summary><p>«Выбери жим лёжа», «80 на 8», «Ещё подход 75 на 10», «Таймер на минуту», «Сохрани подходы».</p></details>
       </div>
       <div id="record-picker" class="picker">
@@ -276,7 +278,7 @@
   </dialog>
 
   <div id="voice-keyboard" class="voice-keyboard" hidden>
-    <label for="voice-command">Продиктуй команду микрофоном клавиатуры</label>
+    <label for="voice-command">Введи команду или продиктуй её микрофоном клавиатуры</label>
     <input id="voice-command" type="text" autocomplete="off" enterkeyhint="send" placeholder="Подход 80 на 8">
     <button id="send-voice-command" class="outline-button" type="button">Выполнить</button>
   </div>
@@ -338,7 +340,9 @@
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <div class="dialog-heading"><h2 id="confirm-title" tabindex="-1" autofocus></h2></div>
     <p id="confirm-message" class="dialog-meta"></p>
-    <p id="confirm-voice-hint" class="dialog-meta" hidden>Микрофон включён. Скажи «подтверждаю» или «отмена».</p>
+    <p id="confirm-voice-hint" class="dialog-meta" hidden>Команды для ответа — «подтверждаю» и «отмена».
+      <button id="resume-confirm-voice" class="text-button" type="button" hidden>Включить микрофон для ответа</button>
+    </p>
     <div class="dialog-actions"><button class="outline-button" type="button" data-close-dialog>Отмена</button><button id="confirm-action" class="primary" type="button">Удалить</button></div>
   </dialog>
 

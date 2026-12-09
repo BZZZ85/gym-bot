@@ -184,29 +184,47 @@ function applyVoiceExercise(session, command) {
 function setupVoiceInput() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const controls = {
-    record: { button: $("#voice-input"), status: $("#voice-status") },
-    workout: { button: $("#workout-voice-input"), status: $("#workout-voice-status") },
+    record: { button: $("#voice-input"), status: $("#voice-status"), method: $("#voice-method") },
+    workout: { button: $("#workout-voice-input"), status: $("#workout-voice-status"), method: $("#workout-voice-method") },
   };
   const launch = $("#start-voice-workout"), confirmDialog = $("#confirm-dialog");
+  const confirmHint = $("#confirm-voice-hint"), confirmResume = $("#resume-confirm-voice");
   const keyboard = $("#voice-keyboard"), commandInput = $("#voice-command");
+  const keyboardLabel = "Диктовка с клавиатуры";
+  let keyboardPreferred = !Recognition;
+  try { keyboardPreferred ||= localStorage.getItem("gym-voice-input") === "keyboard"; } catch (_) {}
   let current = null;
+
+  function showInputMethod() {
+    for (const control of Object.values(controls)) {
+      control.method.hidden = !Recognition;
+      control.method.textContent = keyboardPreferred ? "Включить микрофон приложения" : "Диктовать с клавиатуры";
+      if (control.button !== current?.button) control.status.textContent = keyboardPreferred ? keyboardLabel : "Включить микрофон";
+    }
+  }
+
+  function preferKeyboard(preferred) {
+    if (keyboardPreferred === preferred) return;
+    keyboardPreferred = preferred;
+    try { localStorage.setItem("gym-voice-input", preferred ? "keyboard" : "microphone"); } catch (_) {}
+    showInputMethod();
+  }
 
   function stop() {
     if (!current) return;
     const session = current;
     current = null;
-    clearTimeout(session.restart);
     session.button.setAttribute("aria-pressed", "false");
     delete session.button.dataset.listening;
-    session.status.textContent = Recognition ? "Микрофон выключен" : "Диктовка с клавиатуры";
+    session.status.textContent = keyboardPreferred ? keyboardLabel : "Микрофон выключен";
     commandInput.value = "";
     keyboard.hidden = true;
-    $("#confirm-voice-hint").hidden = true;
+    confirmHint.hidden = true;
     session.recognition?.abort();
   }
 
-  function inContext(session) {
-    if (document.hidden) return false;
+  function inContext(session, allowHidden = false) {
+    if (document.hidden && !allowHidden) return false;
     const dialog = modalStack.findLast(item => item.open);
     if (session.mode === "record") return dialog === $("#record-dialog") && !state.saving;
     return state.tab === "workout" && state.draft && state.draft.id === session.draftId && !state.draft.submission && !state.finishing
@@ -214,22 +232,27 @@ function setupVoiceInput() {
   }
 
   function sync() {
-    if (current && !inContext(current)) stop();
+    // A native permission dialog can briefly hide the WebView before listening starts.
+    const waitingForMic = current?.recognition && !current.button.dataset.listening;
+    if (current && !inContext(current, waitingForMic)) stop();
     if (current && !confirmDialog.open) current.confirming = false;
+    const confirming = Boolean(current?.confirming && confirmDialog.open);
+    confirmHint.hidden = !confirming;
+    confirmResume.hidden = !confirming || Boolean(current.recognition || current.keyboard);
     if (current?.keyboard) {
-      const anchor = confirmDialog.open ? $("#confirm-voice-hint") : current.button;
+      const anchor = confirming ? confirmHint : current.button;
       if (anchor.nextElementSibling !== keyboard) anchor.after(keyboard);
     }
     const locked = Boolean(state.draft?.submission || state.finishing);
-    launch.disabled = controls.workout.button.disabled = locked;
+    launch.disabled = controls.workout.button.disabled = controls.workout.method.disabled = locked;
   }
 
   function useKeyboard(session, message) {
     const recognition = session.recognition;
     session.recognition = null;
-    clearTimeout(session.restart);
     recognition?.abort();
     session.keyboard = true;
+    preferKeyboard(true);
     delete session.button.dataset.listening;
     session.status.textContent = message;
     sync();
@@ -261,11 +284,6 @@ function setupVoiceInput() {
         if (!workoutNumbers(state.draft.items).done) throw new VoiceCommandError("Сначала запиши хотя бы один подход.");
         session.confirming = true;
         requestFinishWorkout();
-        if (confirmDialog.open) {
-          const hint = $("#confirm-voice-hint");
-          hint.textContent = session.keyboard ? "Команды для завершения — «подтверждаю» и «отмена»." : "Микрофон включён. Скажи «подтверждаю» или «отмена».";
-          hint.hidden = false;
-        }
         return;
       default:
         throw new VoiceCommandError("Сейчас подтверждение не требуется.");
@@ -288,8 +306,9 @@ function setupVoiceInput() {
   }
 
   function listen(session) {
-    if (current !== session) return;
-    if (!inContext(session)) { stop(); return; }
+    session.keyboard = false;
+    keyboard.hidden = true;
+    session.status.textContent = "Включаем микрофон…";
     let recognition;
     try {
       recognition = new Recognition();
@@ -298,17 +317,17 @@ function setupVoiceInput() {
       return;
     }
     session.recognition = recognition;
+    sync();
     recognition.lang = "ru-RU";
     recognition.continuous = true;
     recognition.interimResults = false;
     let processed = 0;
-    const began = Date.now();
     const active = () => current === session && session.recognition === recognition;
     recognition.onstart = () => {
       if (!active()) return;
+      if (!inContext(session)) { stop(); return; }
       session.button.dataset.listening = "true";
-      if (!session.listeningStarted) session.status.textContent = "Слушаю. Назови упражнение, подход или время отдыха.";
-      session.listeningStarted = true;
+      session.status.textContent = "Слушаю. Назови упражнение, подход или время отдыха.";
     };
     recognition.onresult = event => {
       if (!active()) return;
@@ -322,7 +341,7 @@ function setupVoiceInput() {
     recognition.onerror = event => {
       if (!active() || event.error === "no-speech") return;
       const messages = {
-        "not-allowed": "Нет доступа к микрофону браузера. Можно продиктовать команду с клавиатуры.",
+        "not-allowed": "Нет доступа к микрофону. Разреши его в настройках Telegram или браузера либо диктуй с клавиатуры.",
         "service-not-allowed": "Распознавание речи недоступно в этом браузере.",
         "audio-capture": "Микрофон недоступен. Проверь подключение и разрешение.",
         network: "Сервис распознавания недоступен. Проверь интернет.",
@@ -333,36 +352,44 @@ function setupVoiceInput() {
       if (!active()) return;
       session.recognition = null;
       if (!inContext(session)) { stop(); return; }
-      // Mobile browsers can end continuous recognition between utterances.
-      session.quickEnds = !processed && Date.now() - began < 1000 ? session.quickEnds + 1 : 0;
-      if (session.quickEnds >= 2) { useKeyboard(session, "Микрофон отключился. Доступна диктовка с клавиатуры."); return; }
-      session.restart = setTimeout(() => listen(session), 250);
+      if (!processed) {
+        useKeyboard(session, "Речь не распознана. Можно продиктовать команду с клавиатуры.");
+        return;
+      }
+      // Some WebViews ask for permission on every start. Resume only from a button.
+      delete session.button.dataset.listening;
+      session.button.setAttribute("aria-pressed", "false");
+      const feedback = session.confirming ? "" : session.status.textContent + " · ";
+      session.status.textContent = feedback + "Нажми, чтобы продолжить голосом";
+      sync();
     };
     try { recognition.start(); } catch (_) { useKeyboard(session, "Не удалось включить микрофон. Доступна диктовка с клавиатуры."); }
   }
 
-  function start(mode) {
-    if (current?.mode === mode) { stop(); return; }
-    stop();
-    const session = { ...controls[mode], mode, draftId: state.draft?.id, quickEnds: 0 };
+  function start(mode, switchMethod = false) {
+    if (current && (current.mode !== mode || !inContext(current))) stop();
+    const session = current || { ...controls[mode], mode, draftId: state.draft?.id };
     if (!inContext(session)) return;
+    if (!switchMethod && (session.recognition || session.keyboard)) { stop(); return; }
     current = session;
+    if (switchMethod) preferKeyboard(!keyboardPreferred);
     session.button.setAttribute("aria-pressed", "true");
-    if (Recognition) {
-      session.status.textContent = "Включаем микрофон…";
-      listen(session);
-    } else useKeyboard(session, "Диктовка с клавиатуры");
+    if (keyboardPreferred) useKeyboard(session, keyboardLabel);
+    else listen(session);
   }
 
+  showInputMethod();
   for (const [mode, control] of Object.entries(controls)) {
-    if (!Recognition) control.status.textContent = "Диктовка с клавиатуры";
     control.button.addEventListener("click", () => start(mode));
+    control.method.addEventListener("click", () => start(mode, true));
   }
+  confirmResume.addEventListener("click", () => start("workout"));
   function submitCommand() {
     if (!current?.keyboard || !commandInput.value.trim()) return;
     const transcript = commandInput.value;
     commandInput.value = "";
     handleTranscript(current, transcript);
+    if (current?.keyboard) commandInput.focus();
   }
   $("#send-voice-command").addEventListener("click", submitCommand);
   commandInput.addEventListener("keydown", event => {

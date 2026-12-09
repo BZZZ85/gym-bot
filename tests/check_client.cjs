@@ -8,7 +8,7 @@ const ids = new Set([...html.matchAll(/id="([^"]+)"/g)].map(match=>match[1]));
 for (const script of scripts) {
   for (const match of script.matchAll(/\$\("#([^"\s]+)"\)/g)) assert.ok(ids.has(match[1]), 'Missing HTML id: '+match[1]);
 }
-function environment(search='', SpeechRecognition) {
+function environment(search='', SpeechRecognition, storage=new Map()) {
  const nodes=new Map();
  const node = (selector) => {
    if (!nodes.has(selector)) {
@@ -22,14 +22,16 @@ function environment(search='', SpeechRecognition) {
          this.listeners.get(type).push(listener);
        },
        click() { for (const listener of this.listeners.get('click') || []) listener(); },
-       setAttribute(){}, removeAttribute(){}, append(){}, replaceChildren(){},
+       attributes: {}, setAttribute(name, value) { this.attributes[name] = value; },
+       after(sibling) { this.nextElementSibling = sibling; }, focus(){},
+       removeAttribute(){}, append(){}, replaceChildren(){},
      });
    }
    return nodes.get(selector);
  };
  let now=Date.UTC(2026,10,22,10); let intervalId=0;
  class Clock extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
- const storage=new Map(), fetchCalls=[];
+ const fetchCalls=[];
  const context=vm.createContext({console,Date:Clock,Intl,Map,Set,Math,JSON,Number,String,URL,URLSearchParams,Uint8Array,Error,AbortController,
  crypto:require('node:crypto').webcrypto,
  navigator:{},location:{search,origin:'http://localhost',protocol:'http:'},window:{SpeechRecognition,Telegram:undefined,scrollTo(){},addEventListener(){}},
@@ -41,15 +43,27 @@ function environment(search='', SpeechRecognition) {
  return {context,nodes,fetchCalls,setNow(value){now=value},run:code=>vm.runInContext(code,context)};
 }
 
-function checkSpeechEvents() {
- let recognition;
+function fakeSpeech() {
+ const starts = [];
  class Recognition {
-   constructor() { recognition = this; }
-   start() {}
-   abort() { this.aborted = true; }
+   start() { starts.push(this); }
+   abort() { this.aborted = true; this.onend(); }
  }
+ return { Recognition, starts };
+}
+
+function openVoiceRecord(e, button = '#voice-input') {
+ e.run('$("#record-dialog").open = true; modalStack.push($("#record-dialog"))');
+ e.nodes.get(button).click();
+}
+
+function checkSpeechEvents() {
+ const { Recognition, starts } = fakeSpeech();
  const e = environment('', Recognition);
- e.run('$("#record-dialog").open = true; modalStack.push($("#record-dialog")); $("#voice-input").click()');
+ openVoiceRecord(e);
+ const [recognition] = starts;
+ recognition.onstart();
+ assert.equal(recognition.continuous, true);
  const result = (transcript, isFinal) => Object.assign([{ transcript }], { isFinal });
  const rest = result('таймер на минуту', true);
  recognition.onresult({ resultIndex: 0, results: [result('таймер на минуту', false)] });
@@ -61,14 +75,88 @@ function checkSpeechEvents() {
  assert.equal(e.run('timer.interval'), interval, 'A repeated final result must not restart the timer');
  recognition.onresult({ resultIndex: 1, results: [rest, result('пауза', true)] });
  assert.equal(e.run('timer.paused'), true);
+
+ const scheduled = [];
+ e.context.setTimeout = callback => scheduled.push(callback);
+ recognition.onend();
+ scheduled.splice(0).forEach(callback => callback());
+ assert.equal(starts.length, 1, 'A browser ending continuous recognition must not trigger a new microphone request');
+ const button = e.nodes.get('#voice-input');
+ assert.equal(button.attributes['aria-pressed'], 'false');
+ assert.equal(button.dataset.listening, undefined);
+ assert.match(e.nodes.get('#voice-status').textContent, /паузе.*продолжить голосом/);
+ button.click();
+ assert.equal(starts.length, 2, 'One tap resumes recognition');
  e.run('$("#record-dialog").open = false; voiceControls.sync()');
- assert.equal(recognition.aborted, true);
- recognition.onresult({ resultIndex: 2, results: [rest, result('пауза', true), result('таймер на пять минут', true)] });
+ assert.equal(starts[1].aborted, true);
+ starts[1].onresult({ resultIndex: 0, results: [result('таймер на пять минут', true)] });
  assert.equal(e.run('timer.duration'), 60, 'A closed dialog must ignore late results');
+}
+
+function checkVoiceFallback() {
+ const { Recognition, starts } = fakeSpeech();
+ const storage = new Map();
+ const e = environment('', Recognition, storage);
+ openVoiceRecord(e);
+ starts[0].onerror({ error: 'not-allowed' });
+ starts[0].onend();
+ assert.match(e.nodes.get('#voice-status').textContent, /Нет доступа/);
+ assert.equal(e.nodes.get('#voice-keyboard').hidden, false);
+ e.run('$("#voice-command").value = "таймер на полторы минуты"; $("#send-voice-command").click()');
+ assert.equal(e.run('timer.duration'), 90);
+ e.nodes.get('#voice-input').click();
+ e.nodes.get('#voice-input').click();
+ assert.equal(starts.length, 1, 'Reopening dictation after denial must not ask for access again');
+
+ const next = environment('', Recognition, storage);
+ next.run('state.tab = "workout"; state.draft = { id: "workout-1" }; $("#workout-voice-input").click()');
+ assert.equal(next.nodes.get('#voice-keyboard').hidden, false);
+ assert.equal(starts.length, 1, 'The keyboard preference survives a reload and applies to workout controls');
+ assert.match(next.nodes.get('#workout-voice-method').textContent, /Включить микрофон/);
+ next.nodes.get('#workout-voice-method').click();
+ assert.equal(starts.length, 2);
+ assert.equal(next.nodes.get('#voice-keyboard').hidden, true);
+ starts[1].onstart();
+ starts[1].onerror({ error: 'no-speech' });
+ starts[1].onend();
+ assert.equal(starts.length, 2);
+ assert.equal(next.nodes.get('#voice-keyboard').hidden, false, 'A run without speech offers keyboard dictation');
+
+ const direct = environment('', Recognition);
+ openVoiceRecord(direct, '#voice-method');
+ assert.equal(starts.length, 2, 'Choosing keyboard dictation directly never opens the site microphone');
+ assert.equal(direct.nodes.get('#voice-keyboard').hidden, false);
+ const unsupported = environment();
+ openVoiceRecord(unsupported);
+ assert.equal(unsupported.nodes.get('#voice-keyboard').hidden, false);
+ assert.equal(unsupported.nodes.get('#voice-method').hidden, true);
+}
+
+function checkVoiceVisibility() {
+ const { Recognition, starts } = fakeSpeech();
+ const e = environment('', Recognition);
+ openVoiceRecord(e);
+ e.run('document.hidden = true; voiceControls.sync()');
+ assert.equal(starts[0].aborted, undefined, 'A permission dialog can temporarily cover the page');
+ e.run('document.hidden = false; voiceControls.sync()');
+ starts[0].onstart();
+ assert.equal(e.nodes.get('#voice-input').dataset.listening, 'true');
+ e.run('document.hidden = true; voiceControls.sync()');
+ assert.equal(starts[0].aborted, true, 'Active capture stops when the app is hidden');
+ e.run('document.hidden = false; voiceControls.sync()');
+ assert.equal(starts.length, 1, 'Returning to the app must not request the microphone');
+
+ e.nodes.get('#voice-input').click();
+ e.run('document.hidden = true; voiceControls.sync()');
+ starts[1].onstart();
+ assert.equal(starts[1].aborted, true, 'A grant delivered in the background cannot leave the microphone on');
+ assert.equal(e.nodes.get('#voice-input').attributes['aria-pressed'], 'false');
 }
 
 (async()=>{
  checkSpeechEvents();
+ checkVoiceFallback();
+ checkVoiceVisibility();
  const e=environment();
  assert.equal(e.nodes.get('#welcome').hidden,false);
  assert.equal(e.nodes.get('#voice-status').textContent, 'Диктовка с клавиатуры');
@@ -129,5 +217,5 @@ function checkSpeechEvents() {
  await assert.rejects(e.run('api("/api/summary")'),error=>error.status===401&&error.message==='Повторите вход');
  assert.equal(e.fetchCalls.at(-1)[1].headers['X-Telegram-Init-Data'],'');
  assert.ok(e.run('uuid()').match(/^[0-9a-f-]{36}$/));
- console.log('PASS: HTML references, landing, Russian voice commands and recognition events, Moscow dates, demo save/history/progress, duplicate protection, bodyweight, timer pause/resume/background, API errors, UUID.');
+ console.log('PASS: HTML references, landing, Russian voice commands, microphone lifecycle and keyboard fallback, Moscow dates, demo save/history/progress, duplicate protection, bodyweight, timer pause/resume/background, API errors, UUID.');
 })().catch(error=>{console.error(error);process.exitCode=1});
