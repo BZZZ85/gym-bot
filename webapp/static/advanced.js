@@ -591,7 +591,7 @@ async function movePlan(event) {
 
 async function loadMuscles() {
   const series = $("#muscle-series");
-  series.replaceChildren(el("p", "panel-meta", "Загружаем рабочие подходы…"));
+  if (!series.childElementCount) series.append(el("p", "panel-meta", "Загружаем рабочие подходы…"));
   try {
     advanced.muscles = await api("/api/muscles");
     const select = $("#muscle-select");
@@ -637,7 +637,7 @@ function chooseComparisonBase() {
 
 async function loadComparison() {
   const panel = $("#compare-results");
-  panel.replaceChildren(el("p", "panel-meta", "Загружаем тренировки…"));
+  if (!panel.childElementCount) panel.append(el("p", "panel-meta", "Загружаем тренировки…"));
   const left = $("#compare-new"), right = $("#compare-old");
   try {
     const previous = [left.value, right.value];

@@ -1,4 +1,5 @@
 import copy
+import json
 import os
 import unittest
 from datetime import datetime, timezone
@@ -93,6 +94,26 @@ class ApiTests(unittest.TestCase):
     def test_missing_or_tampered_auth_is_rejected(self):
         self.assertEqual(self.client.get("/api/summary").status_code, 401)
         self.assertEqual(self.client.get("/api/summary", headers={"X-Telegram-Init-Data": signed_data() + "bad"}).status_code, 401)
+
+    def test_assistant_endpoints_require_telegram_and_use_the_server_provider(self):
+        turn = {"message": "Сколько я сделал?", "history": [], "context": {
+            "mode": "record", "confirming": False, "selected": None, "exercises": [], "current": [], "recent": [], "timer": "Пауза"}}
+        with patch("webapp.assistant.provider_request") as provider:
+            for route, args in (("/api/assistant", {"json": turn}), ("/api/assistant/speech", {"json": {"text": "Ответ"}}),
+                                ("/api/assistant/transcribe", {"content": b"voice"})):
+                self.assertEqual(self.client.post(route, **args).status_code, 401)
+            provider.assert_not_called()
+            content = {"type": "output_text", "text": json.dumps({"reply": "OK", "actions": []})}
+            provider.return_value = json.dumps({"status": "completed", "output": [{"type": "message", "content": [content]}]}).encode()
+            self.assertEqual(self.client.post("/api/assistant", headers=self.headers, json=turn).json(), {"reply": "OK", "actions": []})
+            provider.return_value = b"audio"
+            spoken = self.client.post("/api/assistant/speech", headers=self.headers, json={"text": "Ответ"})
+            self.assertEqual(spoken.content, b"audio")
+            self.assertEqual(spoken.headers["content-type"], "audio/mpeg")
+            self.assertEqual(self.client.post("/api/assistant/transcribe", headers=self.headers, content=b"voice").status_code, 415)
+            provider.return_value = b'{"text":"test"}'
+            transcript = self.client.post("/api/assistant/transcribe", headers={**self.headers, "Content-Type": "audio/webm;codecs=opus"}, content=b"voice")
+            self.assertEqual(transcript.json(), {"text": "test"})
 
     def test_save_then_read_back_through_summary_history_progress(self):
         self.assertEqual(self.client.post("/api/records", json=self.payload(), headers=self.headers).json()["added"], 2)

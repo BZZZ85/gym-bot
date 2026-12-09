@@ -183,6 +183,8 @@ function applyVoiceExercise(session, command) {
 
 function setupVoiceInput() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const recorderType = navigator.mediaDevices?.getUserMedia && ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"]
+    .find(type => window.MediaRecorder?.isTypeSupported?.(type));
   const controls = {
     record: { button: $("#voice-input"), status: $("#voice-status"), method: $("#voice-method") },
     workout: { button: $("#workout-voice-input"), status: $("#workout-voice-status"), method: $("#workout-voice-method") },
@@ -191,15 +193,18 @@ function setupVoiceInput() {
   const confirmHint = $("#confirm-voice-hint"), confirmResume = $("#resume-confirm-voice");
   const keyboard = $("#voice-keyboard"), commandInput = $("#voice-command");
   const keyboardLabel = "Диктовка с клавиатуры";
-  let keyboardPreferred = !Recognition;
-  try { keyboardPreferred ||= localStorage.getItem("gym-voice-input") === "keyboard"; } catch (_) {}
-  let current = null;
+  let keyboardPreferred = false;
+  try { keyboardPreferred = localStorage.getItem("gym-voice-input") === "keyboard"; } catch (_) {}
+  let current = null, aiEnabled = false, useRecorder = !Recognition;
+  const hasMic = () => Boolean(Recognition || (aiEnabled && recorderType));
+  const chat = setupAssistantChat(session => current === session && inContext(session), dispatch, sync);
+  const keyboardSelected = () => keyboardPreferred || !hasMic();
 
   function showInputMethod() {
     for (const control of Object.values(controls)) {
-      control.method.hidden = !Recognition;
-      control.method.textContent = keyboardPreferred ? "Включить микрофон приложения" : "Диктовать с клавиатуры";
-      if (control.button !== current?.button) control.status.textContent = keyboardPreferred ? keyboardLabel : "Включить микрофон";
+      control.method.hidden = !hasMic();
+      control.method.textContent = keyboardSelected() ? "Включить микрофон приложения" : "Диктовать с клавиатуры";
+      if (control.button !== current?.button) control.status.textContent = keyboardSelected() ? keyboardLabel : "Включить микрофон";
     }
   }
 
@@ -216,11 +221,14 @@ function setupVoiceInput() {
     current = null;
     session.button.setAttribute("aria-pressed", "false");
     delete session.button.dataset.listening;
-    session.status.textContent = keyboardPreferred ? keyboardLabel : "Микрофон выключен";
+    session.status.textContent = keyboardSelected() ? keyboardLabel : "Микрофон выключен";
     commandInput.value = "";
     keyboard.hidden = true;
     confirmHint.hidden = true;
+    if (session.ai) chat.close(session);
+    discardRecording(session);
     session.recognition?.abort();
+    sync();
   }
 
   function inContext(session, allowHidden = false) {
@@ -233,21 +241,32 @@ function setupVoiceInput() {
 
   function sync() {
     // A native permission dialog can briefly hide the WebView before listening starts.
-    const waitingForMic = current?.recognition && !current.button.dataset.listening;
-    if (current && !inContext(current, waitingForMic)) stop();
+    const waitingForMic = (current?.recognition || current?.take) && !current.button.dataset.listening;
+    if (current && !inContext(current, waitingForMic)) { stop(); return; }
     if (current && !confirmDialog.open) current.confirming = false;
     const confirming = Boolean(current?.confirming && confirmDialog.open);
     confirmHint.hidden = !confirming;
-    confirmResume.hidden = !confirming || Boolean(current.recognition || current.keyboard);
+    confirmResume.hidden = !confirming || Boolean(current.recognition || current.keyboard || current.pending);
+    if (confirming) confirmResume.textContent = current.take?.recorder?.state === "recording" ? "Отправить запись" : "Включить микрофон для ответа";
+    let anchor = confirming ? confirmHint : current?.button;
+    if (current?.ai) {
+      if (anchor.nextElementSibling !== chat.panel) anchor.after(chat.panel);
+      chat.panel.hidden = false;
+      anchor = chat.panel;
+    }
     if (current?.keyboard) {
-      const anchor = confirming ? confirmHint : current.button;
       if (anchor.nextElementSibling !== keyboard) anchor.after(keyboard);
     }
     const locked = Boolean(state.draft?.submission || state.finishing);
-    launch.disabled = controls.workout.button.disabled = controls.workout.method.disabled = locked;
+    launch.disabled = locked;
+    for (const [mode, control] of Object.entries(controls)) {
+      control.method.disabled = control.button.disabled = (mode === "workout" ? locked : state.saving) || Boolean(current?.mode === mode && current.pending);
+    }
+    $("#send-voice-command").disabled = Boolean(current?.pending);
   }
 
   function useKeyboard(session, message) {
+    discardRecording(session);
     const recognition = session.recognition;
     session.recognition = null;
     recognition?.abort();
@@ -274,7 +293,10 @@ function setupVoiceInput() {
       case "timer": case "pause": case "resume": case "reset":
         return applyVoiceTimer(command);
       case "exercise": case "set":
+        if (session.ai && session.mode === "record" && !command.name && !recordPicker.value) throw new VoiceCommandError("Какое упражнение записать?");
         return applyVoiceExercise(session, command);
+      case "correct_last_set":
+        return correctLastVoiceSet(session, command);
       case "save":
         if (session.mode !== "record") throw new VoiceCommandError("Чтобы сохранить тренировку, скажи «заверши тренировку».");
         $("#record-form").requestSubmit();
@@ -291,6 +313,7 @@ function setupVoiceInput() {
   }
 
   function handleTranscript(session, transcript) {
+    if (session.ai) { void chat.ask(session, transcript); return; }
     const phrases = transcript.trim().split(/(?:\s*[,;]\s*|\s+(?:и|затем|потом)\s+)(?=(?:добавь|выбери|поставь|запусти|таймер|подход|сохрани|заверши)\s)/i);
     try {
       for (const phrase of phrases) {
@@ -313,13 +336,14 @@ function setupVoiceInput() {
     try {
       recognition = new Recognition();
     } catch (_) {
+      if (session.ai && recorderType) useRecorder = true;
       useKeyboard(session, "В этом браузере доступна диктовка с клавиатуры.");
       return;
     }
     session.recognition = recognition;
     sync();
     recognition.lang = "ru-RU";
-    recognition.continuous = true;
+    recognition.continuous = !session.ai;
     recognition.interimResults = false;
     let processed = 0;
     const active = () => current === session && session.recognition === recognition;
@@ -327,10 +351,21 @@ function setupVoiceInput() {
       if (!active()) return;
       if (!inContext(session)) { stop(); return; }
       session.button.dataset.listening = "true";
-      session.status.textContent = "Слушаю. Назови упражнение, подход или время отдыха.";
+      session.status.textContent = session.ai ? "Слушаю. Расскажи о подходе или задай вопрос." : "Слушаю. Назови упражнение, подход или время отдыха.";
     };
     recognition.onresult = event => {
       if (!active()) return;
+      if (session.ai) {
+        const text = Array.from(event.results).filter(result => result.isFinal).map(result => result[0].transcript).join(" ").trim();
+        if (!text) return;
+        // Disconnect the microphone before playing any part of the assistant's reply.
+        session.recognition = null;
+        recognition.abort();
+        delete session.button.dataset.listening;
+        session.button.setAttribute("aria-pressed", "false");
+        handleTranscript(session, text);
+        return;
+      }
       for (let index = Math.max(processed, event.resultIndex || 0); index < event.results.length; index++) {
         if (!event.results[index].isFinal) break;
         processed = index + 1;
@@ -340,6 +375,7 @@ function setupVoiceInput() {
     };
     recognition.onerror = event => {
       if (!active() || event.error === "no-speech") return;
+      if (session.ai && recorderType && ["network", "service-not-allowed"].includes(event.error)) useRecorder = true;
       const messages = {
         "not-allowed": "Нет доступа к микрофону. Разреши его в настройках Telegram или браузера либо диктуй с клавиатуры.",
         "service-not-allowed": "Распознавание речи недоступно в этом браузере.",
@@ -353,6 +389,7 @@ function setupVoiceInput() {
       session.recognition = null;
       if (!inContext(session)) { stop(); return; }
       if (!processed) {
+        if (session.ai && recorderType) useRecorder = true;
         useKeyboard(session, "Речь не распознана. Можно продиктовать команду с клавиатуры.");
         return;
       }
@@ -363,18 +400,72 @@ function setupVoiceInput() {
       session.status.textContent = feedback + "Нажми, чтобы продолжить голосом";
       sync();
     };
-    try { recognition.start(); } catch (_) { useKeyboard(session, "Не удалось включить микрофон. Доступна диктовка с клавиатуры."); }
+    try { recognition.start(); } catch (_) {
+      if (session.ai && recorderType) useRecorder = true;
+      useKeyboard(session, "Не удалось включить микрофон. Доступна диктовка с клавиатуры.");
+    }
+  }
+
+  function discardRecording(session) {
+    const take = session.take;
+    if (!take) return;
+    session.take = null;
+    clearTimeout(take.timer);
+    if (take.recorder?.state === "recording") take.recorder.stop();
+    take.stream?.getTracks().forEach(track => track.stop());
+  }
+
+  async function recordAudio(session) {
+    const take = {};
+    session.take = take;
+    session.keyboard = false;
+    keyboard.hidden = true;
+    session.status.textContent = "Включаем микрофон…";
+    sync();
+    const active = () => current === session && session.take === take;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!active() || !inContext(session)) {
+        stream.getTracks().forEach(track => track.stop());
+        if (active()) stop();
+        return;
+      }
+      take.stream = stream;
+      const recorder = new window.MediaRecorder(stream, { mimeType: recorderType });
+      take.recorder = recorder;
+      const chunks = [];
+      recorder.ondataavailable = event => { if (active() && event.data.size) chunks.push(event.data); };
+      recorder.onerror = () => { if (active()) useKeyboard(session, "Запись прервалась. Можно диктовать с клавиатуры."); };
+      recorder.onstop = () => {
+        if (!active()) return;
+        discardRecording(session);
+        delete session.button.dataset.listening;
+        session.button.setAttribute("aria-pressed", "false");
+        if (!inContext(session)) { stop(); return; }
+        void chat.ask(session, "", new Blob(chunks, { type: recorderType }));
+      };
+      recorder.start();
+      session.button.dataset.listening = "true";
+      session.status.textContent = "Идёт запись. Нажми ещё раз, чтобы отправить.";
+      sync();
+      take.timer = setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 45000);
+    } catch (_) {
+      if (active()) useKeyboard(session, "Микрофон недоступен. Можно диктовать с клавиатуры.");
+    }
   }
 
   function start(mode, switchMethod = false) {
     if (current && (current.mode !== mode || !inContext(current))) stop();
-    const session = current || { ...controls[mode], mode, draftId: state.draft?.id };
-    if (!inContext(session)) return;
-    if (!switchMethod && (session.recognition || session.keyboard)) { stop(); return; }
+    const session = current || { ...controls[mode], mode, draftId: state.draft?.id, ai: aiEnabled };
+    if (!inContext(session) || session.pending) return;
+    if (!switchMethod && session.take?.recorder?.state === "recording") { session.take.recorder.stop(); return; }
+    if (!switchMethod && (session.recognition || session.keyboard || session.take)) { stop(); return; }
     current = session;
+    if (session.ai) chat.quiet();
     if (switchMethod) preferKeyboard(!keyboardPreferred);
     session.button.setAttribute("aria-pressed", "true");
-    if (keyboardPreferred) useKeyboard(session, keyboardLabel);
+    if (keyboardSelected()) useKeyboard(session, keyboardLabel);
+    else if (session.ai && recorderType && useRecorder) void recordAudio(session);
     else listen(session);
   }
 
@@ -385,7 +476,7 @@ function setupVoiceInput() {
   }
   confirmResume.addEventListener("click", () => start("workout"));
   function submitCommand() {
-    if (!current?.keyboard || !commandInput.value.trim()) return;
+    if (!current?.keyboard || current.pending || !commandInput.value.trim()) return;
     const transcript = commandInput.value;
     commandInput.value = "";
     handleTranscript(current, transcript);
@@ -398,5 +489,20 @@ function setupVoiceInput() {
   launch.addEventListener("click", () => { startWorkout(); start("workout"); });
   document.addEventListener("visibilitychange", sync);
   window.addEventListener("pagehide", () => stop());
-  return { sync };
+  function configure(enabled) {
+    if (aiEnabled !== enabled && current) stop();
+    aiEnabled = enabled;
+    for (const [mode, titleId, helpId] of [["record", "#voice-title", "#voice-help"], ["workout", "#workout-voice-title", "#workout-voice-help"]]) {
+      $(titleId).textContent = enabled ? "Голосовой ИИ-помощник" : "Голосовые команды";
+      $(helpId).textContent = enabled ? "Например, «Пожал 60 килограммов на восемь повторов, потом ещё шесть тем же весом» или «Какой вес я брал в прошлый раз?». Для ответа OpenAI получает твоё сообщение и краткие сведения о тренировках."
+        : (demo ? "В демо доступны короткие команды. " : "ИИ сейчас не подключён. Доступны короткие команды. ") +
+          (mode === "record" ? "Например, «Жим лёжа 60 на 8» или «Сохрани подходы»." : "Например, «Подход 60 на 8» или «Таймер на минуту».");
+    }
+    commandInput.placeholder = enabled ? "Сообщение помощнику" : "Подход 80 на 8";
+    $("#voice-command-label").textContent = enabled ? "Напиши сообщение или продиктуй его микрофоном клавиатуры" : "Введи команду или продиктуй её микрофоном клавиатуры";
+    $("#send-voice-command").textContent = enabled ? "Отправить" : "Выполнить";
+    $("#confirm-voice-instruction").textContent = enabled ? "Можно ответить своими словами." : "Команды для ответа — «подтверждаю» и «отмена».";
+    showInputMethod();
+  }
+  return { sync, configure };
 }

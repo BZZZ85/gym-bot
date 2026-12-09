@@ -21,6 +21,7 @@ class FrontendDeploymentTests(unittest.TestCase):
                 for route, name, media in (("/", "index.html", "text/html"),
                                           ("/app.js", "app.js", "application/javascript"),
                                           ("/advanced.js", "advanced.js", "application/javascript"),
+                                          ("/assistant.js", "assistant.js", "application/javascript"),
                                           ("/voice.js", "voice.js", "application/javascript"),
                                           ("/styles.css", "styles.css", "text/css"),
                                           ("/manifest.json", "manifest.json", "application/manifest+json"),
@@ -45,7 +46,7 @@ class FrontendDeploymentTests(unittest.TestCase):
     def test_complete_static_folder_takes_priority(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            for name in ("index.html", "app.js", "advanced.js", "voice.js", "styles.css", "manifest.json", "sw.js"):
+            for name in ("index.html", "app.js", "advanced.js", "assistant.js", "voice.js", "styles.css", "manifest.json", "sw.js"):
                 (directory / name).write_text("complete upload: " + name, encoding="utf-8")
             application = FastAPI()
             mount_frontend(application, directory)

@@ -2,8 +2,9 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f5f4f0">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f2f4f5">
+  <meta name="color-scheme" content="light dark">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -12,6 +13,7 @@
   <link rel="stylesheet" href="./styles.css">
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   <script src="./advanced.js" defer></script>
+  <script src="./assistant.js" defer></script>
   <script src="./voice.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
@@ -41,9 +43,9 @@
   </svg>
 
   <header class="app-header">
-    <div class="header-inner">
+    <div class="app-rail">
       <button class="brand" id="home" type="button" aria-label="GYM, главная">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>GYM<span class="brand-period">.</span></span>
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><svg class="home-back" aria-hidden="true"><use href="#i-chevron"/></svg><span class="brand-name">GYM<span class="brand-period">.</span></span>
       </button>
       <nav id="navigation" class="app-nav" aria-label="Основная навигация" hidden>
         <button type="button" data-tab="today" class="active" aria-current="page"><svg aria-hidden="true"><use href="#i-dashboard"/></svg><span>Дневник</span></button>
@@ -51,11 +53,17 @@
         <button type="button" data-tab="progress"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>Прогресс</span></button>
         <button type="button" id="nav-record" class="nav-record" aria-label="Записать подходы"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Запись</span></button>
       </nav>
-      <div class="header-actions">
-        <details id="demo-banner" class="demo-indicator" hidden><summary>Демо</summary><p>Записи в деморежиме сохраняются в этом браузере.</p></details>
-        <button id="header-timer" class="header-timer" type="button" aria-label="Таймер отдыха" hidden><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Таймер</span></button>
-        <span class="avatar" id="avatar" aria-hidden="true" hidden>G</span>
-      </div>
+    </div>
+    <div id="screen-headings" class="screen-headings" hidden>
+      <div data-heading="today"><p class="page-meta" id="today-date"></p><h1 id="today-heading">Дневник</h1></div>
+      <div data-heading="workout" hidden><p class="page-meta" id="workout-started"></p><h1 id="workout-heading">Тренировка</h1></div>
+      <div data-heading="history" hidden><h1 id="history-heading">История</h1></div>
+      <div data-heading="progress" hidden><h1 id="progress-heading">Прогресс</h1></div>
+    </div>
+    <div class="header-actions">
+      <details id="demo-banner" class="demo-indicator" hidden><summary>Демо</summary><p>Записи в деморежиме сохраняются в этом браузере.</p></details>
+      <button id="header-timer" class="header-timer" type="button" aria-label="Таймер отдыха" hidden><svg aria-hidden="true"><use href="#i-clock"/></svg><span>Таймер</span></button>
+      <span class="avatar" id="avatar" aria-hidden="true" hidden>G</span>
     </div>
   </header>
 
@@ -66,8 +74,7 @@
       <section id="welcome" class="welcome-page" hidden>
         <div class="welcome-copy">
           <h1>Дневник тренировок</h1>
-          <p>Записывай вес и повторения в Telegram. На следующей тренировке прошлые подходы будут под рукой.</p>
-          <button id="try-demo" class="primary" type="button">Посмотреть демо <svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
+          <p>Открывай дневник в Telegram, чтобы сохранять вес, повторения и время отдыха.</p>
         </div>
         <section class="sample-session" aria-labelledby="sample-title">
           <div class="session-state"><svg aria-hidden="true"><use href="#i-gym"/></svg>Пример записи</div>
@@ -75,19 +82,33 @@
           <table><thead><tr><th scope="col">Подход</th><th scope="col">Вес, кг</th><th scope="col">Повторения</th></tr></thead>
           <tbody><tr><th scope="row">1</th><td>70</td><td>10</td></tr><tr><th scope="row">2</th><td>70</td><td>9</td></tr><tr><th scope="row">3</th><td>70</td><td>8</td></tr></tbody></table>
         </section>
+        <button id="try-demo" class="primary" type="button">Открыть демо <svg aria-hidden="true"><use href="#i-arrow"/></svg></button>
       </section>
 
       <div id="screens" hidden>
         <section id="screen-today" class="screen" aria-labelledby="today-heading">
-          <div class="page-heading journal-heading"><h1 id="today-heading">Мой дневник</h1><p class="page-meta"><svg aria-hidden="true"><use href="#i-history"/></svg><span id="today-date"></span></p></div>
           <div class="today-grid">
+            <section class="week-card" aria-labelledby="week-heading">
+              <div class="card-heading"><h2 id="week-heading">Активность за неделю</h2><span id="week-range"></span></div>
+              <div class="week-body">
+                <div id="week-dial" class="week-dial" role="img" aria-label="Дни с тренировками за неделю">
+                  <strong id="week-count">0</strong><span id="week-caption">дней из 7</span>
+                </div>
+                <div class="week-chart">
+                  <div class="week-total"><strong id="week-work-sets">0</strong><span id="week-work-label">рабочих подходов</span></div>
+                  <div class="week-strip" id="week-strip" role="group" aria-label="Рабочие подходы по дням. Выбери день, чтобы открыть историю."></div>
+                </div>
+              </div>
+            </section>
             <section class="session-card" aria-labelledby="hero-heading">
               <div class="session-main">
                 <div class="session-state"><svg aria-hidden="true"><use href="#i-gym"/></svg><span id="session-state">Без шаблона</span></div>
                 <h2 id="hero-heading">Новая тренировка</h2>
                 <p id="hero-description"></p>
-                <button class="primary" id="start-workout" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg><span>Начать тренировку</span></button>
-                <button class="voice-start" id="start-voice-workout" type="button"><svg aria-hidden="true"><use href="#i-mic"/></svg>Тренировка голосом</button>
+                <div class="session-actions">
+                  <button class="primary" id="start-workout" type="button"><svg aria-hidden="true"><use href="#i-play"/></svg><span>Начать тренировку</span></button>
+                  <button class="voice-start" id="start-voice-workout" type="button" aria-label="Начать тренировку голосом"><svg aria-hidden="true"><use href="#i-mic"/></svg><span>Голосом</span></button>
+                </div>
                 <div id="home-draft-conflict" class="workout-tools cloud-restore" hidden>
                   <button id="open-cloud-draft" type="button" class="text-button">Открыть черновик с сервера</button>
                   <button id="discard-cloud-draft" type="button" class="text-button">Оставить без черновика</button>
@@ -97,13 +118,6 @@
                 <div><dt>Подходы сегодня</dt><dd id="today-sets">0</dd></div>
                 <div><dt>Объём сегодня</dt><dd><span id="today-volume">0</span> <small>кг</small></dd></div>
               </dl>
-            </section>
-
-            <section class="week-card" aria-labelledby="week-heading">
-              <div class="card-heading"><h2 id="week-heading">Нагрузка за неделю</h2><svg aria-hidden="true"><use href="#i-bars"/></svg></div>
-              <div class="week-total"><strong id="week-work-sets">0</strong><span id="week-work-label">рабочих подходов</span></div>
-              <div class="week-strip" id="week-strip" role="group" aria-label="Рабочие подходы по дням. Выбери день, чтобы открыть историю."></div>
-              <div class="week-footer"><span><i aria-hidden="true"></i><b id="week-count">0</b> <span id="week-caption">тренировок</span></span><span id="week-range"></span></div>
             </section>
 
             <section class="library-card" aria-labelledby="library-heading">
@@ -121,22 +135,28 @@
 
             <section class="planning-card" aria-labelledby="planning-heading">
               <div class="section-heading"><h2 id="planning-heading">Мой план</h2></div>
-              <button class="plan-shortcut" id="browse-templates" type="button"><span class="shortcut-icon"><svg aria-hidden="true"><use href="#i-layers"/></svg></span><span><strong>Шаблоны тренировок</strong><small>Готовые и свои программы</small></span><svg class="row-arrow" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-              <button class="plan-shortcut" id="open-plan" type="button"><span class="shortcut-icon"><svg aria-hidden="true"><use href="#i-history"/></svg></span><span><strong>Расписание</strong><small>Дни занятий и напоминания</small></span><svg class="row-arrow" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+              <button class="plan-shortcut" id="browse-templates" type="button"><span class="shortcut-icon"><svg aria-hidden="true"><use href="#i-layers"/></svg></span><span><strong>Шаблоны</strong><small>Программы тренировок</small></span><svg class="row-arrow" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+              <button class="plan-shortcut" id="open-plan" type="button"><span class="shortcut-icon"><svg aria-hidden="true"><use href="#i-history"/></svg></span><span><strong>Расписание</strong><small>Занятия и напоминания</small></span><svg class="row-arrow" aria-hidden="true"><use href="#i-chevron"/></svg></button>
               <div id="today-plan" class="planned-today" hidden></div>
             </section>
+            <button id="recent-workout" class="recent-workout" type="button" hidden>
+              <span class="shortcut-icon"><svg aria-hidden="true"><use href="#i-replay"/></svg></span>
+              <span><strong>Последняя тренировка</strong><small id="recent-workout-info"></small></span>
+              <svg class="row-arrow" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </button>
           </div>
         </section>
 
         <section id="screen-workout" class="screen" aria-labelledby="workout-heading" hidden>
-          <div class="page-heading"><p id="workout-started" class="page-meta"></p><h1 id="workout-heading">Тренировка</h1></div>
           <div class="voice-entry workout-voice">
             <button id="workout-voice-input" class="voice-button" type="button" aria-pressed="false">
               <span class="voice-button-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
-              <span><strong>Голосовое управление</strong><small id="workout-voice-status" role="status">Включить микрофон</small></span>
+              <span><strong id="workout-voice-title">Голосовое управление</strong><small id="workout-voice-status" role="status">Включить микрофон</small></span>
             </button>
-            <button id="workout-voice-method" class="text-button" type="button" hidden>Диктовать с клавиатуры</button>
-            <details class="voice-help"><summary>Что можно сказать</summary><p>«Выбери жим лёжа», «Подход 80 на 8», «Таймер на полторы минуты», «Пауза», «Продолжи таймер», «Заверши тренировку». Чтобы выключить микрофон, нажми кнопку ещё раз.</p></details>
+            <div class="voice-options">
+              <button id="workout-voice-method" class="text-button" type="button" hidden>Диктовать с клавиатуры</button>
+              <details class="voice-help"><summary>Что можно сказать</summary><p id="workout-voice-help">«Выбери жим лёжа», «Подход 80 на 8», «Таймер на полторы минуты», «Заверши тренировку».</p></details>
+            </div>
           </div>
           <div class="workout-overview">
             <dl class="workout-totals" id="workout-counts" role="status">
@@ -172,7 +192,6 @@
         </section>
 
         <section id="screen-history" class="screen" aria-labelledby="history-heading" hidden>
-          <div class="page-heading section-heading"><h1 id="history-heading">История</h1><button class="outline-button" id="export-history" type="button"><svg aria-hidden="true"><use href="#i-download"/></svg>Скачать CSV</button></div>
           <div class="view-controls">
             <div class="segmented" aria-label="Вид истории">
               <button type="button" data-history-view="list" aria-pressed="true">Список</button>
@@ -183,6 +202,7 @@
               <button type="button" data-history-days="7" aria-pressed="false">7 дней</button>
               <button type="button" data-history-days="30" aria-pressed="false">30 дней</button>
             </div>
+            <button class="outline-button" id="export-history" type="button" aria-label="Скачать историю в CSV"><svg aria-hidden="true"><use href="#i-download"/></svg><span>CSV</span></button>
           </div>
           <div id="history-list" class="history-list"></div>
           <div id="calendar-view" hidden>
@@ -202,7 +222,6 @@
         </section>
 
         <section id="screen-progress" class="screen" aria-labelledby="progress-heading" hidden>
-          <div class="page-heading"><h1 id="progress-heading">Прогресс</h1></div>
           <div class="segmented progress-switch" aria-label="Вид прогресса">
             <button type="button" data-progress-view="chart" aria-pressed="true">График</button>
             <button type="button" data-progress-view="records" aria-pressed="false">Рекорды</button>
@@ -247,39 +266,51 @@
   <dialog id="record-dialog" aria-labelledby="record-title">
     <form id="record-form" novalidate>
       <div class="dialog-heading"><h2 id="record-title" tabindex="-1" autofocus>Запись подходов</h2><button type="button" id="close-dialog" class="icon-button" aria-label="Закрыть запись"><svg><use href="#i-close"/></svg></button></div>
-      <div class="voice-entry" id="voice-entry">
-        <button id="voice-input" class="voice-button" type="button" aria-pressed="false">
-          <span class="voice-button-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
-          <span><strong>Голосовой ввод</strong><small id="voice-status" role="status">Включить микрофон</small></span>
-        </button>
-        <button id="voice-method" class="text-button" type="button" hidden>Диктовать с клавиатуры</button>
-        <details class="voice-help"><summary>Что можно сказать</summary><p>«Выбери жим лёжа», «80 на 8», «Ещё подход 75 на 10», «Таймер на минуту», «Сохрани подходы».</p></details>
-      </div>
-      <div id="record-picker" class="picker">
-        <span class="field-label" id="record-label">Упражнение</span>
-        <button class="picker-toggle" type="button" aria-labelledby="record-label record-choice" aria-expanded="false" aria-controls="record-options"><span id="record-choice" data-picker-choice>Выбрать из каталога</span><svg><use href="#i-down"/></svg></button>
-        <div class="picker-panel" id="record-options" hidden>
-          <div class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Поиск или название упражнения" placeholder="Найти или ввести название" maxlength="120" autocomplete="off"></div>
-          <div class="picker-results"></div>
+      <div class="record-fields">
+        <div class="voice-entry" id="voice-entry">
+          <button id="voice-input" class="voice-button" type="button" aria-pressed="false">
+            <span class="voice-button-icon"><svg aria-hidden="true"><use href="#i-mic"/></svg></span>
+            <span><strong id="voice-title">Голосовой ввод</strong><small id="voice-status" role="status">Включить микрофон</small></span>
+          </button>
+          <div class="voice-options">
+            <button id="voice-method" class="text-button" type="button" hidden>Диктовать с клавиатуры</button>
+            <details class="voice-help"><summary>Что можно сказать</summary><p id="voice-help">«Выбери жим лёжа», «80 на 8», «Ещё подход 75 на 10», «Сохрани подходы».</p></details>
+          </div>
         </div>
+        <div id="record-picker" class="picker">
+          <span class="field-label" id="record-label">Упражнение</span>
+          <button class="picker-toggle" type="button" aria-labelledby="record-label record-choice" aria-expanded="false" aria-controls="record-options"><span id="record-choice" data-picker-choice>Выбрать из каталога</span><svg><use href="#i-down"/></svg></button>
+          <div class="picker-panel" id="record-options" hidden>
+            <div class="search-field"><svg aria-hidden="true"><use href="#i-search"/></svg><input type="search" aria-label="Поиск или название упражнения" placeholder="Найти или ввести название" maxlength="120" autocomplete="off"></div>
+            <div class="picker-results"></div>
+          </div>
+        </div>
+        <div id="last-entry" class="last-entry" hidden>
+          <span id="last-entry-text"></span>
+          <button id="copy-last" class="text-button" type="button"><svg><use href="#i-replay"/></svg>Повторить подходы</button>
+        </div>
+        <p id="quick-previous-note" class="panel-meta quick-previous-note" hidden></p>
+        <div class="sets-header" aria-hidden="true"><span>№</span><span>Вес, кг</span><span>Повторения</span><span></span></div>
+        <div id="set-rows"></div>
+        <button id="add-set" class="add-set" type="button"><svg><use href="#i-plus"/></svg>Добавить подход</button>
+        <p id="form-error" class="form-error" role="alert" hidden></p>
       </div>
-      <div id="last-entry" class="last-entry" hidden>
-        <span id="last-entry-text"></span>
-        <button id="copy-last" class="text-button" type="button"><svg><use href="#i-replay"/></svg>Повторить подходы</button>
+      <div class="record-submit">
+        <div class="save-summary"><span>Общий объём</span><strong id="form-volume">0 кг</strong></div>
+        <button id="save-record" class="primary save-button" type="submit"><svg><use href="#i-check"/></svg><span>Сохранить подходы</span></button>
       </div>
-      <p id="quick-previous-note" class="panel-meta quick-previous-note" hidden></p>
-      <div class="sets-header" aria-hidden="true"><span>№</span><span>Вес, кг</span><span>Повторения</span><span></span></div>
-      <div id="set-rows"></div>
-      <button id="add-set" class="add-set" type="button"><svg><use href="#i-plus"/></svg>Добавить подход</button>
-      <p id="form-error" class="form-error" role="alert" hidden></p>
-      <div class="save-summary"><span>Общий объём</span><strong id="form-volume">0 кг</strong></div>
-      <button id="save-record" class="primary save-button" type="submit"><svg><use href="#i-check"/></svg><span>Сохранить подходы</span></button>
     </form>
   </dialog>
 
+  <section id="assistant-chat" class="assistant-chat" aria-label="Разговор с ИИ" hidden>
+    <div id="assistant-messages" class="assistant-messages" role="log" aria-label="Сообщения"></div>
+    <label class="assistant-sound"><input id="assistant-sound" type="checkbox" checked>Озвучивать ответы ИИ</label>
+    <audio id="assistant-player" aria-label="Ответ ИИ" controls hidden></audio>
+    <small id="assistant-audio-status" role="status"></small>
+  </section>
   <div id="voice-keyboard" class="voice-keyboard" hidden>
-    <label for="voice-command">Введи команду или продиктуй её микрофоном клавиатуры</label>
-    <input id="voice-command" type="text" autocomplete="off" enterkeyhint="send" placeholder="Подход 80 на 8">
+    <label id="voice-command-label" for="voice-command">Введи команду или продиктуй её микрофоном клавиатуры</label>
+    <input id="voice-command" type="text" autocomplete="off" enterkeyhint="send" maxlength="1600" placeholder="Подход 80 на 8">
     <button id="send-voice-command" class="outline-button" type="button">Выполнить</button>
   </div>
 
@@ -340,7 +371,7 @@
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">
     <div class="dialog-heading"><h2 id="confirm-title" tabindex="-1" autofocus></h2></div>
     <p id="confirm-message" class="dialog-meta"></p>
-    <p id="confirm-voice-hint" class="dialog-meta" hidden>Команды для ответа — «подтверждаю» и «отмена».
+    <p id="confirm-voice-hint" class="dialog-meta" hidden><span id="confirm-voice-instruction">Команды для ответа — «подтверждаю» и «отмена».</span>
       <button id="resume-confirm-voice" class="text-button" type="button" hidden>Включить микрофон для ответа</button>
     </p>
     <div class="dialog-actions"><button class="outline-button" type="button" data-close-dialog>Отмена</button><button id="confirm-action" class="primary" type="button">Удалить</button></div>

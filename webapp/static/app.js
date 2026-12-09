@@ -13,6 +13,7 @@ const state = {
   hiddenTemplates: new Set(), deletingTemplates: new Set(), templateLibraryVersion: 0, templateLibraryReady: false,
 };
 const modalStack = [];
+const screenScroll = new Map();
 const exerciseCatalog = [
   ["Ноги", ["Приседания со штангой", "Жим ногами", "Выпады", "Румынская тяга", "Ягодичный мост", "Подъём на носки"]],
   ["Грудь и плечи", ["Жим лёжа", "Жим гантелей лёжа", "Жим гантелей сидя", "Отжимания", "Разведения гантелей в стороны"]],
@@ -26,20 +27,65 @@ const icon = (name) => { const svg = document.createElementNS("http://www.w3.org
 const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
 const uuid = () => crypto.randomUUID?.() || "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (digit) => (digit ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> digit / 4).toString(16));
 
+function setupAppearance() {
+  const root = document.documentElement;
+  const system = window.matchMedia?.("(prefers-color-scheme: dark)");
+  const inTelegram = Boolean(initData || (tg?.platform && tg.platform !== "unknown"));
+  function theme() {
+    const dark = inTelegram && tg.colorScheme ? tg.colorScheme === "dark" : Boolean(system?.matches);
+    root.dataset.theme = dark ? "dark" : "light";
+    const colors = inTelegram ? tg.themeParams || {} : {};
+    const page = colors.secondary_bg_color || (dark ? "#101416" : "#f2f4f5");
+    const surface = colors.section_bg_color || colors.bg_color || (dark ? "#1d2326" : "#ffffff");
+    root.style.setProperty("--page", page);
+    root.style.setProperty("--surface", surface);
+    $('meta[name="theme-color"]').setAttribute("content", page);
+    if (inTelegram && tg.isVersionAtLeast?.("6.1")) {
+      try {
+        tg.setBackgroundColor?.(page);
+        tg.setHeaderColor?.(tg.isVersionAtLeast("6.9") ? page : "secondary_bg_color");
+        if (tg.isVersionAtLeast("7.10")) tg.setBottomBarColor?.(surface);
+      } catch (_) { /* Some clients expose theme methods before their host supports them. */ }
+    }
+  }
+  theme();
+  system?.addEventListener?.("change", theme);
+  tg?.onEvent?.("themeChanged", theme);
+  const viewport = window.visualViewport;
+  if (viewport) {
+    let restingHeight = viewport.height, width = viewport.width;
+    const resize = () => {
+      const editing = document.activeElement?.matches("input:not([type=checkbox]):not([type=button]), textarea");
+      if (!editing || Math.abs(viewport.width - width) > 30) restingHeight = viewport.height;
+      width = viewport.width;
+      const gap = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+      root.classList.toggle("keyboard-open", Boolean(editing && viewport.scale === 1 && Math.max(gap, restingHeight - viewport.height) > 100));
+      root.style.setProperty("--keyboard-gap", gap + "px");
+      root.style.setProperty("--visual-height", viewport.height + "px");
+    };
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    document.addEventListener("focusin", resize);
+    document.addEventListener("focusout", () => window.requestAnimationFrame(resize));
+    resize();
+  }
+}
+
+setupAppearance();
 tg?.ready();
 tg?.expand();
-try { tg?.setHeaderColor("#f5f4f0"); tg?.setBackgroundColor("#f5f4f0"); } catch (_) { /* Older Telegram clients. */ }
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("./sw.js").catch(() => {});
 
 class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
 async function api(url, options = {}) {
   if (demo) return demoApi(url, options);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  const { controller = new AbortController(), timeoutMs = 15000, responseType, ...fetchOptions } = options;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const { responseType, ...fetchOptions } = options;
-    const response = await fetch(url, { ...fetchOptions, signal: controller.signal, headers: { "X-Telegram-Init-Data": initData, ...(options.body ? { "Content-Type": "application/json" } : {}) } });
+    const headers = { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers, "X-Telegram-Init-Data": initData };
+    const response = await fetch(url, { ...fetchOptions, signal: controller.signal, headers });
     if (response.ok && responseType === "text") return await response.text();
+    if (response.ok && responseType === "blob") return await response.blob();
     let data;
     try { data = await response.json(); } catch (_) { throw new ApiError("Сервер временно недоступен. Попробуйте ещё раз.", response.status); }
     if (!response.ok) throw new ApiError(typeof data.detail === "string" ? data.detail : "Проверьте название упражнения, вес и повторения.", response.status);
@@ -69,6 +115,7 @@ async function loadData() {
   try {
     const [summary, exercises, history] = await Promise.all([api("/api/summary"), api("/api/exercises"), api("/api/history")]);
     Object.assign(state, { summary, exercises, history });
+    voiceControls.configure(summary.assistant_enabled === true);
     const account = demo ? "demo" : summary.user?.id;
     const opening = !state.draftKey && account;
     if (opening) restoreDraft(account);
@@ -77,6 +124,9 @@ async function loadData() {
     updateProgressPicker();
     $("#screens").hidden = false;
     $("#navigation").hidden = false;
+    $("#screen-headings").hidden = false;
+    document.body.classList.add("journal-open");
+    document.body.dataset.screen = state.tab;
     $("#header-timer").hidden = false;
     $("#welcome").hidden = true;
     if (opening && state.draft) showWorkout();
@@ -103,7 +153,6 @@ const pluralRules = new Intl.PluralRules("ru");
 function countLabel(count, forms) {
   return forms[pluralRules.select(count)] || forms.many;
 }
-const workoutsLabel = (count) => countLabel(count, { one: "тренировка", few: "тренировки", many: "тренировок" });
 const setsLabel = (count) => countLabel(count, { one: "подход", few: "подхода", many: "подходов" });
 const workSetsLabel = (count) => countLabel(count, { one: "рабочий подход", few: "рабочих подхода", many: "рабочих подходов" });
 
@@ -123,11 +172,9 @@ function renderSessionCard() {
     const count = planned.template.exercises.length;
     description = count + " " + countLabel(count, { one: "упражнение", few: "упражнения", many: "упражнений" });
     if (planned.reminder) description += " · " + planned.reminder + " МСК";
-  } else {
-    const last = state.history[0];
-    description = last ? "Последняя запись — " + dateLabel(last.date) : "Начни с упражнения и запиши первый подход.";
   }
-  $("#hero-description").textContent = description;
+  $("#hero-description").textContent = description || "";
+  $("#hero-description").hidden = !description;
   $("#start-workout span").textContent = draft ? "Продолжить тренировку" : "Начать тренировку";
 }
 
@@ -148,6 +195,18 @@ function renderWeek(today) {
     return { date, sets, trained: Boolean(workout) };
   });
   const peak = Math.max(1, ...days.map((day) => day.sets));
+  const trainingDays = days.filter(day => day.trained).length;
+  const dayWord = countLabel(trainingDays, { one: "день", few: "дня", many: "дней" });
+  $("#week-count").textContent = fmt(trainingDays);
+  $("#week-caption").textContent = dayWord + " из 7";
+  const dial = $("#week-dial");
+  dial.setAttribute("aria-label", "С тренировками — " + trainingDays + " " + dayWord + " из семи");
+  const arc = 360 / days.length;
+  const segments = days.map((day, i) => {
+    const start = i * arc, end = (i + 1) * arc;
+    return (day.trained ? "var(--accent)" : "#485358") + " " + start + "deg " + (end - 4) + "deg, transparent " + (end - 4) + "deg " + end + "deg";
+  });
+  dial.style.setProperty("--day-arcs", segments.join(", "));
   const strip = $("#week-strip");
   strip.replaceChildren();
   for (const { date, sets, trained } of days) {
@@ -176,8 +235,9 @@ function renderToday() {
   $("#avatar").hidden = !name;
   if (name) $("#avatar").textContent = Array.from(name)[0].toUpperCase();
   $("#today-date").textContent = dateLabel(new Date().toISOString(), { weekday: "long", day: "numeric", month: "long" });
-  $("#week-count").textContent = fmt(summary.week_sessions);
-  $("#week-caption").textContent = workoutsLabel(summary.week_sessions);
+  const last = state.history[0];
+  $("#recent-workout").hidden = !last;
+  if (last) $("#recent-workout-info").textContent = dateLabel(last.date) + " · " + fmt(last.sets) + " " + setsLabel(last.sets) + " · " + fmt(last.volume) + " кг";
   $("#week-work-sets").textContent = fmt(summary.week_work_sets);
   $("#week-work-label").textContent = workSetsLabel(summary.week_work_sets);
   $("#today-sets").textContent = fmt(summary.today?.sets);
@@ -278,7 +338,7 @@ function setDescription(entry) {
   return fmt(entry.weight) + " кг × " + fmt(entry.reps);
 }
 
-const calendar = { month: dayKey().slice(0, 7), selected: dayKey(), workouts: new Map(), run: 0 };
+const calendar = { month: dayKey().slice(0, 7), selected: dayKey(), loadedMonth: null, workouts: new Map(), run: 0 };
 const monthDate = (month) => new Date(month + "-01T12:00:00Z");
 
 function showHistoryView() {
@@ -302,19 +362,21 @@ function shiftMonth(step) {
 async function loadCalendar() {
   const run = ++calendar.run;
   const month = calendar.month;
-  calendar.workouts = new Map();
   renderCalendar();
-  $("#calendar-day").replaceChildren();
+  const refreshing = month === calendar.loadedMonth && Boolean(calendar.selected);
+  if (refreshing) renderCalendarDay();
+  else $("#calendar-day").replaceChildren();
   const status = $("#calendar-status");
   const retry = $("#calendar-retry");
   retry.hidden = true;
   status.textContent = "Загружаем календарь…";
-  status.hidden = false;
+  status.hidden = refreshing;
   $("#calendar-grid").setAttribute("aria-busy", "true");
   try {
     const workouts = await api("/api/history?month=" + month);
     if (run !== calendar.run) return;
     calendar.workouts = new Map(workouts.map((workout) => [workout.date, workout]));
+    calendar.loadedMonth = month;
     calendar.selected ||= workouts[0]?.date || month + "-01";
     status.hidden = true;
     renderCalendar();
@@ -322,6 +384,7 @@ async function loadCalendar() {
   } catch (error) {
     if (run !== calendar.run) return;
     status.textContent = error.message;
+    status.hidden = false;
     retry.hidden = false;
   } finally {
     if (run === calendar.run) $("#calendar-grid").setAttribute("aria-busy", "false");
@@ -468,20 +531,21 @@ function updateProgressPicker() {
 async function renderProgress() {
   const run = ++state.progressRun;
   const exercise = progressPicker.value, container = $("#progress-content");
-  state.progressData = null;
-  $("#progress-metrics").hidden = true;
-  container.replaceChildren();
-  if (!exercise) {
-    container.append(emptyState("Прогресса пока нет", "Запиши подходы, чтобы построить график.", true));
-    return;
+  if (container.dataset.exercise !== exercise || !state.progressData) {
+    container.dataset.exercise = exercise;
+    state.progressData = null;
+    $("#progress-metrics").hidden = true;
+    container.replaceChildren(exercise ? el("p", "chart-subtitle", "Загружаем прогресс…")
+      : emptyState("Прогресса пока нет", "Запиши подходы, чтобы построить график.", true));
   }
-  container.append(el("p", "chart-subtitle", "Загружаем прогресс…"));
+  if (!exercise) return;
   try {
     const data = await api("/api/exercise/history?exercise=" + encodeURIComponent(exercise));
     if (run !== state.progressRun) return;
-    container.replaceChildren();
     if (!data.sessions.length) {
-      container.append(emptyState("Пока нет записанных подходов", "Запиши подходы для этого упражнения.", true));
+      state.progressData = null;
+      $("#progress-metrics").hidden = true;
+      container.replaceChildren(emptyState("Пока нет записанных подходов", "Запиши подходы для этого упражнения.", true));
       return;
     }
     state.progressData = data;
@@ -489,6 +553,8 @@ async function renderProgress() {
     renderProgressData();
   } catch (error) {
     if (run !== state.progressRun) return;
+    state.progressData = null;
+    $("#progress-metrics").hidden = true;
     const retry = el("button", "text-button", "Повторить");
     retry.type = "button";
     retry.addEventListener("click", renderProgress);
@@ -571,8 +637,13 @@ function progressChart(points, metric) {
   return svg;
 }
 
-function setTab(tab) {
+function setTab(tab, restoreScroll = false) {
+  const previous = state.tab;
+  if (previous !== tab) screenScroll.set(previous, window.scrollY);
   state.tab = tab;
+  document.body.dataset.screen = tab;
+  for (const heading of $$("[data-heading]")) heading.hidden = heading.dataset.heading !== tab;
+  $("#home").setAttribute("aria-label", tab === "today" ? "GYM, главная" : "Вернуться в дневник");
   voiceControls.sync();
   if (tab === "today") renderSessionCard();
   $("#nav-record").setAttribute("aria-label", tab === "workout" ? "Добавить упражнение" : "Записать подходы");
@@ -587,7 +658,8 @@ function setTab(tab) {
   }
   if (tab === "progress") showProgressView();
   if (tab === "history") showHistoryView();
-  window.scrollTo({ top: 0, behavior: "instant" });
+  syncTelegramBackButton();
+  window.scrollTo({ top: restoreScroll && previous !== tab ? screenScroll.get(tab) || 0 : 0, behavior: "instant" });
 }
 
 function validSet({ weight, reps }) {
@@ -627,6 +699,7 @@ function openRecord(exercise = "", query = "") {
   updatePreviousSets();
   openDialog(dialog);
   if (!exercise) recordPicker.open(query);
+  $(".record-fields", dialog).scrollTop = 0;
   dialog.scrollTop = 0;
 }
 
@@ -703,7 +776,7 @@ function updateVolume() {
 }
 
 function syncTelegramBackButton() {
-  if (modalStack.some((dialog) => dialog.open)) tg?.BackButton?.show();
+  if (state.tab !== "today" || modalStack.some((dialog) => dialog.open)) tg?.BackButton?.show();
   else tg?.BackButton?.hide();
 }
 
@@ -716,7 +789,7 @@ function openDialog(dialog) {
 }
 
 function closeDialog(dialog) {
-  if (dialog?.open && dialog.dataset.saving !== "true") dialog.close();
+  if (dialog?.open && dialog.dataset.saving !== "true" && !(dialog === $("#record-dialog") && state.saving)) dialog.close();
 }
 
 let confirmedAction;
@@ -770,7 +843,13 @@ async function saveRecord(event) {
     tg?.HapticFeedback?.notificationOccurred("success");
     startTimer(); setTab("today"); await loadData();
   } catch (error) { $("#form-error").textContent = error.message; $("#form-error").hidden = false; }
-  finally { state.saving = false; controls.forEach((control) => { control.disabled = false; }); renumber(); $("#save-record span").textContent = "Сохранить подходы"; }
+  finally {
+    state.saving = false;
+    controls.forEach((control) => { control.disabled = false; });
+    voiceControls.sync();
+    renumber();
+    $("#save-record span").textContent = "Сохранить подходы";
+  }
 }
 
 const timer = { duration: 90, remaining: 90, end: 0, interval: null, paused: false };
@@ -1338,7 +1417,7 @@ async function loadPersonalRecords() {
   const parent = $("#personal-records");
   const run = (state.recordsRun || 0) + 1;
   state.recordsRun = run;
-  parent.replaceChildren(el("p", "chart-subtitle", "Загружаем личные рекорды…"));
+  if (!parent.childElementCount) parent.append(el("p", "chart-subtitle", "Загружаем личные рекорды…"));
   try {
     const records = await api("/api/personal-records");
     if (run !== state.recordsRun) return;
@@ -1519,8 +1598,12 @@ const voiceControls = setupVoiceInput();
 
 $("#try-demo").addEventListener("click", () => { location.search = "?demo=1"; });
 $("#retry").addEventListener("click", loadData);
-$("#home").addEventListener("click", () => { if (state.summary) setTab("today"); });
-$$("[data-tab]").forEach((button) => button.addEventListener("click", () => setTab(button.dataset.tab)));
+$("#home").addEventListener("click", () => { if (state.summary) setTab("today", true); });
+$$("[data-tab]").forEach((button) => button.addEventListener("click", () => {
+  if (button.dataset.tab !== state.tab && tg?.isVersionAtLeast?.("6.1")) tg.HapticFeedback?.selectionChanged?.();
+  setTab(button.dataset.tab, true);
+}));
+$("#recent-workout").addEventListener("click", () => { if (state.history[0]) openHistoryDay(state.history[0].date); });
 $("#nav-record").addEventListener("click", () => {
   if (state.tab !== "workout") openRecord();
   else if (!state.draft.submission) {
@@ -1594,7 +1677,36 @@ $("#header-timer").addEventListener("click", openRest);
 $("#open-rest").addEventListener("click", openRest);
 $("#close-rest").addEventListener("click", () => $("#rest-dialog").close());
 $$("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => closeDialog(button.closest("dialog"))));
+function addSheetHandle(dialog) {
+  const handle = el("div", "sheet-handle");
+  handle.setAttribute("aria-hidden", "true");
+  dialog.prepend(handle);
+  let gesture = null;
+  function reset() {
+    gesture = null;
+    dialog.style.removeProperty("--sheet-drag");
+  }
+  handle.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0 || dialog.dataset.saving === "true" || (dialog === $("#record-dialog") && state.saving)) return;
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener("pointermove", event => {
+    if (gesture?.id !== event.pointerId) return;
+    dialog.style.setProperty("--sheet-drag", Math.max(0, event.clientY - gesture.y) + "px");
+  });
+  handle.addEventListener("pointerup", event => {
+    if (gesture?.id !== event.pointerId) return;
+    const distance = event.clientY - gesture.y;
+    if (distance >= 64 && distance > Math.abs(event.clientX - gesture.x)) closeDialog(dialog);
+    reset();
+  });
+  handle.addEventListener("lostpointercapture", reset);
+  dialog.addEventListener("close", reset);
+}
+
 $$("dialog").forEach((dialog) => {
+  addSheetHandle(dialog);
   dialog.addEventListener("close", () => {
     const index = modalStack.lastIndexOf(dialog);
     if (index !== -1) modalStack.splice(index, 1);
@@ -1609,7 +1721,10 @@ tg?.BackButton?.onClick(() => {
   const dialog = modalStack.findLast((item) => item.open);
   if (dialog === $("#record-dialog")) {
     if (!state.saving && !recordPicker.close(true)) closeRecord();
-  } else closeDialog(dialog);
+  } else if (dialog) closeDialog(dialog);
+  else if (state.tab === "workout" && workoutPicker.close(true)) return;
+  else if (state.tab === "progress" && progressPicker.close(true)) return;
+  else if (state.tab !== "today") setTab("today", true);
 });
 $("#timer-toggle").addEventListener("click", () => timer.interval ? stopTimer() : startTimer(true));
 $("#rest-pause").addEventListener("click", () => timer.interval ? stopTimer() : startTimer(true));

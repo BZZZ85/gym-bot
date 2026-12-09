@@ -35,7 +35,7 @@ function environment(search='', SpeechRecognition, storage=new Map()) {
  const context=vm.createContext({console,Date:Clock,Intl,Map,Set,Math,JSON,Number,String,URL,URLSearchParams,Uint8Array,Error,AbortController,
  crypto:require('node:crypto').webcrypto,
  navigator:{},location:{search,origin:'http://localhost',protocol:'http:'},window:{SpeechRecognition,Telegram:undefined,scrollTo(){},addEventListener(){}},
- document:{querySelector:node,querySelectorAll:()=>[],createElement:()=>node('created-'+Math.random()),createElementNS:()=>node('created-'+Math.random()),addEventListener(){},hidden:false},
+ document:{documentElement:node('html'),body:node('body'),querySelector:node,querySelectorAll:()=>[],createElement:()=>node('created-'+Math.random()),createElementNS:()=>node('created-'+Math.random()),addEventListener(){},hidden:false},
  localStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value)},
  setTimeout:()=>1,clearTimeout(){},setInterval:()=>++intervalId,clearInterval(){},
  fetch:async(...args)=>{fetchCalls.push(args);return {ok:false,status:401,json:async()=>({detail:'Повторите вход'})}}});
@@ -153,10 +153,50 @@ function checkVoiceVisibility() {
  assert.equal(e.nodes.get('#voice-input').attributes['aria-pressed'], 'false');
 }
 
+async function checkAssistantConversation() {
+ const { Recognition, starts } = fakeSpeech();
+ const e = environment('', Recognition);
+ const requests = [];
+ let resolveReply;
+ e.context.fetch = (url, options) => {
+   assert.equal(url, '/api/assistant');
+   requests.push(JSON.parse(options.body));
+   return new Promise(resolve => {
+     resolveReply = answer => resolve({ ok: true, json: async () => answer });
+   });
+ };
+ e.run('voiceControls.configure(true); $("#assistant-sound").checked = false');
+ openVoiceRecord(e);
+ const say = (text) => starts.at(-1).onresult({results: [Object.assign([{transcript:text}], {isFinal:true})]});
+ const settle = () => new Promise(resolve => setImmediate(resolve));
+ say('Мне уже стоит отдыхать после этого упражнения?');
+ assert.equal(starts[0].continuous, false);
+ assert.ok(starts[0].aborted, 'The microphone is disconnected before a spoken reply');
+ assert.equal(requests[0].message, 'Мне уже стоит отдыхать после этого упражнения?');
+ resolveReply({ reply: 'Сколько длился подход?', actions: [] });
+ await settle();
+ assert.equal(e.run('timer.interval'), null);
+ e.nodes.get('#voice-method').click();
+ e.run('$("#voice-command").value = "Около минуты. Дай мне полторы перед следующим."; $("#send-voice-command").click()');
+ assert.equal(requests[1].history[0].assistant, 'Сколько длился подход?');
+ assert.ok(requests[1].context.exercises.includes('Жим лёжа'));
+ resolveReply({reply:'',actions:[{type:'timer',seconds:90}]});
+ await settle();
+ assert.equal(e.run('timer.duration'), 90);
+ assert.ok(e.run('timer.interval'));
+ e.run('$("#voice-command").value = "Поставь на пять минут"; $("#send-voice-command").click()');
+ e.run('$("#record-dialog").open = false; voiceControls.sync()');
+ resolveReply({reply:'',actions:[{type:'timer',seconds:300}]});
+ await settle();
+ assert.equal(e.run('timer.duration'), 90, 'Late answers cannot act on a closed workout screen');
+ assert.equal(starts.length, 1, 'The assistant never reopens the microphone automatically');
+}
+
 (async()=>{
  checkSpeechEvents();
  checkVoiceFallback();
  checkVoiceVisibility();
+ await checkAssistantConversation();
  const e=environment();
  assert.equal(e.nodes.get('#welcome').hidden,false);
  assert.equal(e.nodes.get('#voice-status').textContent, 'Диктовка с клавиатуры');
@@ -217,5 +257,5 @@ function checkVoiceVisibility() {
  await assert.rejects(e.run('api("/api/summary")'),error=>error.status===401&&error.message==='Повторите вход');
  assert.equal(e.fetchCalls.at(-1)[1].headers['X-Telegram-Init-Data'],'');
  assert.ok(e.run('uuid()').match(/^[0-9a-f-]{36}$/));
- console.log('PASS: HTML references, landing, Russian voice commands, microphone lifecycle and keyboard fallback, Moscow dates, demo save/history/progress, duplicate protection, bodyweight, timer pause/resume/background, API errors, UUID.');
+ console.log('PASS: HTML references, landing, Russian voice commands, conversational assistant, microphone lifecycle and keyboard fallback, Moscow dates, demo save/history/progress, duplicate protection, bodyweight, timer pause/resume/background, API errors, UUID.');
 })().catch(error=>{console.error(error);process.exitCode=1});
